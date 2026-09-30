@@ -41,11 +41,6 @@
 #include "flux_functions.hpp"
 #include "grmhd_functions.hpp"
 
-// And an odd but useful loop for ex-iharm3d code
-// This requires nvar to be defined in caller!
-// It is not a const/global anymore.  So, use this loop carefully
-#define PLOOP for(int ip=0; ip < nvar; ++ip)
-
 // Version of PLOOP for just implicit ("fluid") variables
 #define FLOOP for(int ip=0; ip < nfvar; ++ip)
 #define FLOOP2 FLOOP for(int jp=0; jp < nfvar; ++jp)

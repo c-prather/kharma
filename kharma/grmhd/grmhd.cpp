@@ -301,6 +301,7 @@ Real EstimateTimestep(MeshData<Real> *md)
     // TODO distinguish polar from other ISMR if more modes are added
     const bool ismr_poles = pmesh->packages.AllPackages().count("ISMR");
     const uint ismr_nlevels = (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<uint>("nlevels") : 0;
+    const bool ismr2 = (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<bool>("second_order") : false;
 
     // TODO version preserving location, with switch to keep this fast one
     // TODO maybe split normal vs ISMR (/Excised pole/etc) timesteps? Make normal calculation mesh-wise?
@@ -328,11 +329,11 @@ Real EstimateTimestep(MeshData<Real> *md)
                 double courant_limit = 1.0;
                 if (ismr_poles && is_inner_x2 && j < (b.js + ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (j - b.js));
-                    courant_limit = 0.5;
+                    courant_limit = ismr2 ? 1.0 : 0.5;
                 }
                 if (ismr_poles && is_outer_x2 && j > (b.je - ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (b.je - j));
-                    courant_limit = 0.5;
+                    courant_limit = ismr2 ? 1.0 : 0.5;
                 }
 
                 if (excise_inner_x2 && is_inner_x2 && j == b.js) {
@@ -341,9 +342,9 @@ Real EstimateTimestep(MeshData<Real> *md)
                     excise_factor = 0.5;
                 }
 
-                double ndt_zone = courant_limit / (1 / (G.Dxc<1>(i) /  m::max(cmax(V1, k, j, i), cmin(V1, k, j, i))) +
-                                    1 / (G.Dxc<2>(j) * excise_factor /  m::max(cmax(V2, k, j, i), cmin(V2, k, j, i))) +
-                                    1 / (G.Dxc<3>(k) * ismr_factor /  m::max(cmax(V3, k, j, i), cmin(V3, k, j, i))));
+                double ndt_zone = courant_limit / (1 / (G.Dxc<1>(i)  / m::max(cmax(V1, k, j, i), cmin(V1, k, j, i))) +
+                                    1 / (G.Dxc<2>(j) * excise_factor / m::max(cmax(V2, k, j, i), cmin(V2, k, j, i))) +
+                                    1 / (G.Dxc<3>(k) * ismr_factor   / m::max(cmax(V3, k, j, i), cmin(V3, k, j, i))));
 
                 if (!m::isnan(ndt_zone) && (ndt_zone < local_result)) {
                     local_result = ndt_zone;

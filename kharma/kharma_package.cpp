@@ -43,11 +43,20 @@
 TaskStatus Packages::FixFlux(MeshData<Real> *md)
 {
     Flag("FixFlux");
-    auto kpackages = md->GetMeshPointer()->packages.AllPackagesOfType<KHARMAPackage>();
+    auto pmesh = md->GetMeshPointer();
+    auto kpackages = pmesh->packages.AllPackagesOfType<KHARMAPackage>();
     for (auto kpackage : kpackages) {
-        if (kpackage.second->FixFlux != nullptr) {
+        if (kpackage.second->FixFlux != nullptr && kpackage.first != "ISMR") {
             Flag("FixFlux_"+kpackage.first);
             kpackage.second->FixFlux(md);
+            EndFlag();
+        }
+    }
+    if (kpackages.count("ISMR")) {
+        KHARMAPackage *pkpackage = pmesh->packages.Get<KHARMAPackage>("ISMR");
+        if (pkpackage->FixFlux != nullptr) {
+            Flag("FixFlux_ISMR");
+            pkpackage->FixFlux(md);
             EndFlag();
         }
     }

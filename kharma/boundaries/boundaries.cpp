@@ -51,10 +51,6 @@
 // Parthenon's boundaries
 #include <bvals/boundary_conditions.hpp>
 
-// Very bad definition. Still necessary, though
-// TODO get rid of them eventually
-#define PLOOP for(int ip=0; ip < nvar; ++ip)
-
 std::shared_ptr<KHARMAPackage> KBoundaries::Initialize(ParameterInput *pin, std::shared_ptr<Packages_t> &packages)
 {
     auto pkg = std::make_shared<KHARMAPackage>("Boundaries");
@@ -908,9 +904,9 @@ void KBoundaries::AddSource(MeshData<Real> *md, MeshData<Real> *mdudt, IndexDoma
                         b.ks = b.ke = (binner) ? bi.ks : bi.ke;
                     }
 
-                    // The magnetic field is probably defined at faces; even if it's defined in cells,
-                    // we shouldn't be monkeying with it.  We just do not adjust it here.
-                    auto &dUdt = rc->PackVariables({Metadata::GetUserFlag("HD"), Metadata::WithFluxes});
+                    // Excised fluxes aren't compatible with cell-centered magnetic fields
+                    // This will probably increase divB if you're using flux_ct
+                    auto &dUdt = rc->PackVariables({Metadata::WithFluxes});
                     const auto& G = pmb->coords;
                     const Loci loc = (binner) ? Loci::outer_half : Loci::inner_half;
 
@@ -919,7 +915,7 @@ void KBoundaries::AddSource(MeshData<Real> *md, MeshData<Real> *mdudt, IndexDoma
                         KOKKOS_LAMBDA(const int &v, const int &k, const int &j, const int &i) {
                             // Factor of 2 because cell is half-size in fluxdiv
                             // gdet factors move conserved vars at outer cell to the center
-                            dUdt(v, k, j, i) *= 2 * G.gdet(Loci::center, j, i) / G.gdet(loc, j, i);
+                            dUdt(v, k, j, i) *= G.gdet(Loci::center, j, i) / G.gdet(loc, j, i);
                         }
                     );
 

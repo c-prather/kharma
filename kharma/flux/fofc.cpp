@@ -39,9 +39,6 @@
 
 using namespace parthenon;
 
-// Very bad definition. TODO get rid of this eventually
-#define PLOOP for(int ip=0; ip < nvar; ++ip)
-
 TaskStatus Flux::MarkFOFC(MeshData<Real> *guess)
 {
     auto pmb0 = guess->GetBlockData(0)->GetBlockPointer();

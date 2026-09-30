@@ -66,4 +66,10 @@ std::shared_ptr<KHARMAPackage> Initialize(ParameterInput *pin, std::shared_ptr<P
  */
 TaskStatus DerefinePoles(MeshData<Real> *md);
 
+/**
+ * Fully second-order ISMR requires computing the correct fluxes which corrspond to the large-cell updates,
+ * not just correcting cells afterward
+ */
+TaskStatus FixFlux(MeshData<Real> *md);
+
 }

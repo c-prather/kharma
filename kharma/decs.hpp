@@ -97,6 +97,10 @@ using GReal = double;
 #define VLOOP2 VLOOP for(int w = 0; w < NVEC; ++w)
 #define VLOOP3 VLOOP2 for(int x = 0; x < NVEC; ++x)
 
+// Very bad definition. Still necessary, though
+// TODO get rid of them eventually
+#define PLOOP for(int ip=0; ip < nvar; ++ip)
+
 // Useful enum to avoid lots of #defines
 // See following functions and coord() in gr_coordinates.hpp to
 // get an idea of these locations.  All faces/corner are *left* of center
