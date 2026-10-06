@@ -13,6 +13,9 @@ variables:
   GIT_SUBMODULE_STRATEGY: recursive
   MAMBA_ROOT_PREFIX: /mamba
   MAMBA_URL: https://micro.mamba.pm/api/micromamba/linux-64/latest
+  # Match GitHub CI: statically link our self-built HDF5 so test jobs don't
+  # need the shared libs from the build stage's RPATH
+  EXTRA_FLAGS: "-DHDF5_USE_STATIC_LIBRARIES=ON"
 
 ### DEFAULT TEST BEHAVIOR ###
 default:
