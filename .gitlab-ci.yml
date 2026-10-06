@@ -1,0 +1,15 @@
+default:
+  # Always keep logs and plots.  Results should be printed to console!
+  artifacts:
+    when: always
+    paths:
+      - tests/*/*.png
+      - tests/*/*.txt
+
+trigger_cpu:
+  trigger:
+    include: scripts/ci/cpu.yml
+    strategy: depend
+
+# TODO trigger_cpu w/intel or similar container
+# TODO build containers here
