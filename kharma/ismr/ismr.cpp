@@ -39,6 +39,7 @@
 #include "grmhd_functions.hpp"
 #include "inverter.hpp"
 #include "kharma.hpp"
+#include "microphysics/eos_kharma/eos_kharma.hpp"
 #include "reconstruction.hpp"
 
 std::shared_ptr<KHARMAPackage> ISMR::Initialize(
@@ -233,7 +234,8 @@ TaskStatus ISMR::FixFlux(MeshData<Real> *md)
                 const auto& cmin  = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
 
                 const EMHD::EMHD_parameters& emhd_params = EMHD::GetEMHDParameters(pmb->packages);
-                const Real gam = pmb->packages.Get("GRMHD")->Param<Real>("gamma");
+                const auto& eos_params = pmb->packages.Get("eos")->AllParams();
+                auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
                 const auto& G = pmb->coords;
                 const int nvar = F.GetDim(4);
 
@@ -267,20 +269,20 @@ TaskStatus ISMR::FixFlux(MeshData<Real> *md)
 
                             // Left
                             GRMHD::calc_4vecs(G, Pl_all, m_p, k, j, i, loc, Dtmp);
-                            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, k, j, i, 0, Ul_all, m_u, loc);
-                            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, k, j, i, dir, Fl_all, m_u, loc);
+                            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ul_all, m_u, loc);
+                            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fl_all, m_u, loc);
                             // Magnetosonic speeds
-                            Flux::vchar_global(G, Pl_all, m_p, Dtmp, gam, emhd_params, k, j, i, loc, dir, cmaxL, cminL);
+                            Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc, dir, cmaxL, cminL);
                             // Record speeds
                             cmax(dir-1, k, j, i) = m::max(0., cmaxL);
                             cmin(dir-1, k, j, i) = m::min(0., cminL);
 
                             // Right
                             GRMHD::calc_4vecs(G, Pr_all, m_p, k, j, i, loc, Dtmp);
-                            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, k, j, i, 0, Ur_all, m_u, loc);
-                            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, k, j, i, dir, Fr_all, m_u, loc);
+                            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ur_all, m_u, loc);
+                            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fr_all, m_u, loc);
                             // Magnetosonic speeds
-                            Flux::vchar_global(G, Pr_all, m_p, Dtmp, gam, emhd_params, k, j, i, loc, dir, cmaxR, cminR);
+                            Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc, dir, cmaxR, cminR);
 
                             // Reset cmax/cmin based on our flux
                             cmax(dir-1, k, j, i) =  m::max(cmax(dir-1, k, j, i), cmaxR);
@@ -398,22 +400,22 @@ TaskStatus ISMR::FixFlux(MeshData<Real> *md)
                                 // -> calculate the outward flux (LR, Riemann solve)
                                 // Left
                                 GRMHD::calc_4vecs(G, Pl_all, m_p, k, j, i, loc, Dtmp);
-                                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, k, j, i, 0, Ul_all, m_u, loc);
-                                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, k, j, i, dir, Fl_all, m_u, loc);
+                                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ul_all, m_u, loc);
+                                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fl_all, m_u, loc);
                                 // Magnetosonic speeds
                                 Real cmaxL, cminL;
-                                Flux::vchar_global(G, Pl_all, m_p, Dtmp, gam, emhd_params, k, j, i, loc, dir, cmaxL, cminL);
+                                Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc, dir, cmaxL, cminL);
                                 // Record speeds
                                 cmax(dir-1, k, j, i) = m::max(0., cmaxL);
                                 cmin(dir-1, k, j, i) = m::min(0., cminL);
 
                                 // Right
                                 GRMHD::calc_4vecs(G, Pr_all, m_p, k, j, i, loc, Dtmp);
-                                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, k, j, i, 0, Ur_all, m_u, loc);
-                                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, k, j, i, dir, Fr_all, m_u, loc);
+                                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ur_all, m_u, loc);
+                                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fr_all, m_u, loc);
                                 // Magnetosonic speeds
                                 Real cmaxR, cminR;
-                                Flux::vchar_global(G, Pr_all, m_p, Dtmp, gam, emhd_params, k, j, i, loc, dir, cmaxR, cminR);
+                                Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc, dir, cmaxR, cminR);
 
                                 // Reset cmax/cmin based on our flux
                                 cmax(dir-1, k, j, i) =  m::max(cmax(dir-1, k, j, i), cmaxR);
@@ -497,22 +499,22 @@ TaskStatus ISMR::FixFlux(MeshData<Real> *md)
                                 for (int comp_k = k; comp_k < k + our_cell_len; comp_k += m::max(fine_cell_len, 1)) {
                                     // Left
                                     GRMHD::calc_4vecs(G, Pl_all, m_p, comp_k, j, i, loc, Dtmp);
-                                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, comp_k, j, i, 0, Ul_all, m_u, loc);
-                                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, gam, comp_k, j, i, dir, Fl_all, m_u, loc);
+                                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, comp_k, j, i, 0, Ul_all, m_u, loc);
+                                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, comp_k, j, i, dir, Fl_all, m_u, loc);
                                     // Magnetosonic speeds
                                     Real cmaxL, cminL;
-                                    Flux::vchar_global(G, Pl_all, m_p, Dtmp, gam, emhd_params, comp_k, j, i, loc, dir, cmaxL, cminL);
+                                    Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, comp_k, j, i, loc, dir, cmaxL, cminL);
                                     // Record speeds
                                     cmax(dir-1, comp_k, j, i) = m::max(0., cmaxL);
                                     cmin(dir-1, comp_k, j, i) = m::min(0., cminL);
 
                                     // Right
                                     GRMHD::calc_4vecs(G, Pr_all, m_p, comp_k, j, i, loc, Dtmp);
-                                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, comp_k, j, i, 0, Ur_all, m_u, loc);
-                                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, gam, comp_k, j, i, dir, Fr_all, m_u, loc);
+                                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, comp_k, j, i, 0, Ur_all, m_u, loc);
+                                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, comp_k, j, i, dir, Fr_all, m_u, loc);
                                     // Magnetosonic speeds
                                     Real cmaxR, cminR;
-                                    Flux::vchar_global(G, Pr_all, m_p, Dtmp, gam, emhd_params, comp_k, j, i, loc, dir, cmaxR, cminR);
+                                    Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, comp_k, j, i, loc, dir, cmaxR, cminR);
 
                                     // Reset cmax/cmin based on our flux
                                     cmax(dir-1, comp_k, j, i) =  m::max(cmax(dir-1, comp_k, j, i), cmaxR);
