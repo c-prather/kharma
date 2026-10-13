@@ -1,0 +1,76 @@
+# Komissarov shock (pars/shocks/komissarov_shock_1.par) transplanted onto
+# Cartesian Kerr-Schild coordinates: coordinates/base = cartesian_ks with
+# black-hole spin coordinates/a. The domain is offset well outside the horizon
+# (r_+ = 1 + sqrt(1 - a^2) ~ 1.95) so the shock evolves in a mildly curved
+# region; mostly a smoke test of the CartKSCoords metric/connections.
+
+<parthenon/job>
+problem_id = shock
+
+<parthenon/mesh>
+nx1 = 200
+x1min = 3.0
+x1max = 13.0
+
+nx2 = 1
+x2min = 0.0
+x2max = 1.0
+
+nx3 = 1
+x3min = 0.0
+x3max = 1.0
+
+<parthenon/meshblock>
+nx1 = 200
+nx2 = 1
+nx3 = 1
+
+<coordinates>
+base = cartesian_ks
+a = 0.9
+transform = null
+
+<parthenon/time>
+tlim = 0.5
+integrator = rk2
+dt_min = 0.0001
+
+<GRMHD>
+cfl = 0.5
+gamma = 1.333333
+reconstruction = linear_mc
+
+<b_field>
+solver = flux_ct
+
+<shock>
+rhoL = 1.
+PL = 1000.
+u1L = 0.
+u2L = 0.
+u3L = 0.
+B1L = 1.
+B2L = 0.
+B3L = 0.
+rhoR = 0.1
+PR = 1.
+u1R = 0.
+u2R = 0.
+u3R = 0.
+B1R = 1.
+B2R = 0.
+B3R = 0.
+
+<floors>
+disable_floors = true
+
+<parthenon/output0>
+file_type = hdf5
+write_xdmf = false
+dt = 100.
+single_precision_output = true
+variables = prims
+
+<parthenon/output1>
+file_type = hst
+dt = 0.1

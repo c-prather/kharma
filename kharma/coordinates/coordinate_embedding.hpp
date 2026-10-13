@@ -100,6 +100,8 @@ class CoordinateEmbedding
         } else if (PortsOfCall::holds_alternative<CartMinkowskiCoords>(base_in)) {
             base.emplace<CartMinkowskiCoords>(
                 PortsOfCall::get<CartMinkowskiCoords>(base_in));
+        } else if (PortsOfCall::holds_alternative<CartKSCoords>(base_in)) {
+            base.emplace<CartKSCoords>(PortsOfCall::get<CartKSCoords>(base_in));
         } else if (PortsOfCall::holds_alternative<SphBLCoords>(base_in)) {
             base.emplace<SphBLCoords>(PortsOfCall::get<SphBLCoords>(base_in));
         } else if (PortsOfCall::holds_alternative<SphKSCoords>(base_in)) {
@@ -147,6 +149,9 @@ class CoordinateEmbedding
             base.emplace<SphMinkowskiCoords>(SphMinkowskiCoords());
         } else if (base_str == "cartesian_minkowski" || base_str == "minkowski") {
             base.emplace<CartMinkowskiCoords>(CartMinkowskiCoords());
+        } else if (base_str == "cartesian_ks" || base_str == "cart_ks") {
+            GReal a = pin->GetReal("coordinates", "a");
+            base.emplace<CartKSCoords>(CartKSCoords(a));
         } else if (base_str == "spherical_ks" || base_str == "ks" ||
                    base_str == "spherical_ks_extg" || base_str == "ks_extg") {
             GReal a = pin->GetReal("coordinates", "a");
@@ -296,6 +301,7 @@ class CoordinateEmbedding
     KOKKOS_INLINE_FUNCTION GReal get_horizon() const
     {
         if (PortsOfCall::holds_alternative<SphKSCoords>(base) ||
+            PortsOfCall::holds_alternative<CartKSCoords>(base) ||
             PortsOfCall::holds_alternative<SphBLCoords>(base) ||
             PortsOfCall::holds_alternative<SphKSExtG>(base) ||
             PortsOfCall::holds_alternative<SphBLExtG>(base)) {
