@@ -149,6 +149,8 @@ class GRCoordinates : public parthenon::UniformCartesian
     {
         if (coords.is_spherical()) {
             return "TransformedSpherical";
+        } else if (coords.is_cylindrical()) {
+            return "TransformedCylindrical";
         } else if (coords.is_transformed()) {
             return "TransformedCartesian";
         } else {

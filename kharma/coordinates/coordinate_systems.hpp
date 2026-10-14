@@ -48,7 +48,7 @@
 
 /**
  * Embedding/Base systems implemented:
- * Minkowski space: Cartesian and Spherical coordinates
+ * Minkowski space: Cartesian, Spherical, and Cylindrical (r, th, z) coordinates
  * Kerr Space: Cartesian KS, Spherical KS and BL coordinates
  *
  * Transformations:
@@ -145,6 +145,34 @@ class CartKSCoords
         // g_mu nu = eta_mu nu + f l_mu l_nu
         DLOOP2
             gcov[mu][nu] = ((mu == nu) - 2 * (mu == 0 && nu == 0)) + f * l[mu] * l[nu];
+    }
+};
+
+/**
+ * Cylindrical coordinates for flat space.
+ * NOTE the coordinate order: (t, r, theta, z) with theta the *azimuthal* angle.
+ * This ordering (r, th in x1, x2) suits 2D r-theta operation with x3 collapsed.
+ */
+class CylMinkowskiCoords
+{
+  public:
+    static constexpr char name[] = "CylMinkowskiCoords";
+    // Cylindrical is its own geometry: neither spherical nor cartesian!
+    // See CoordinateEmbedding::is_cylindrical(), which keys on this class.
+    static constexpr bool spherical = false;
+    static constexpr bool cylindrical = true;
+    static constexpr GReal a = 0.0;
+    KOKKOS_INLINE_FUNCTION void gcov_embed(
+        const GReal Xembed[GR_DIM], Real gcov[GR_DIM][GR_DIM]) const
+    {
+        // Protect the axis r=0; the azimuth needs no protection (metric is az-symmetric)
+        const GReal r = m::max(Xembed[1], SMALL_NUM);
+
+        gzero2(gcov);
+        gcov[0][0] = -1.;
+        gcov[1][1] = 1.;
+        gcov[2][2] = r * r;
+        gcov[3][3] = 1.;
     }
 };
 
@@ -486,6 +514,43 @@ class SphNullTransform
     // Coordinate transformations
     // Any coordinate value protections (th < 0, th > pi, phi > 2pi) should be in the base
     // system
+    KOKKOS_INLINE_FUNCTION void coord_to_embed(
+        const GReal Xnative[GR_DIM], GReal Xembed[GR_DIM]) const
+    {
+        DLOOP1
+            Xembed[mu] = Xnative[mu];
+    }
+    KOKKOS_INLINE_FUNCTION void coord_to_native(
+        const GReal Xembed[GR_DIM], GReal Xnative[GR_DIM]) const
+    {
+        DLOOP1
+            Xnative[mu] = Xembed[mu];
+    }
+    // Tangent space transformation matrices
+    KOKKOS_INLINE_FUNCTION void dxdX(
+        const GReal X[GR_DIM], Real dxdX[GR_DIM][GR_DIM]) const
+    {
+        DLOOP2
+            dxdX[mu][nu] = (mu == nu);
+    }
+    KOKKOS_INLINE_FUNCTION void dXdx(
+        const GReal X[GR_DIM], Real dXdx[GR_DIM][GR_DIM]) const
+    {
+        DLOOP2
+            dXdx[mu][nu] = (mu == nu);
+    }
+};
+
+// Bounds-only variant for cylindrical base coordinates: like NullTransform but
+// bounds the azimuth x2 to [0, 2pi], leaving r and z unbounded (mesh-set)
+class CylNullTransform
+{
+  public:
+    static constexpr char name[] = "CylNullTransform";
+    static constexpr GReal startx[3] = {-1, 0., -1};
+    static constexpr GReal stopx[3] = {-1, 2 * M_PI, -1};
+
+    // Coordinate transformations
     KOKKOS_INLINE_FUNCTION void coord_to_embed(
         const GReal Xnative[GR_DIM], GReal Xembed[GR_DIM]) const
     {
@@ -936,7 +1001,7 @@ class WidepoleTransform
 // These act as a wannabe "interface" or "parent class" with the exception that access
 // requires "PortsOfCall::visit" See coordinate_embedding.hpp
 using SomeBaseCoords = PortsOfCall::variant<SphMinkowskiCoords, CartMinkowskiCoords,
-    SphBLCoords, SphKSCoords, SphBLExtG, SphKSExtG, CartKSCoords>;
-using SomeTransform =
-    PortsOfCall::variant<NullTransform, SphNullTransform, ExponentialTransform,
-        SuperExponentialTransform, ModifyTransform, FunkyTransform, WidepoleTransform>;
+    SphBLCoords, SphKSCoords, SphBLExtG, SphKSExtG, CartKSCoords, CylMinkowskiCoords>;
+using SomeTransform = PortsOfCall::variant<NullTransform, SphNullTransform,
+    CylNullTransform, ExponentialTransform, SuperExponentialTransform, ModifyTransform,
+    FunkyTransform, WidepoleTransform>;
