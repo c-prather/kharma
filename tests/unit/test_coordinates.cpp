@@ -207,3 +207,137 @@ TEST_CASE("coordinate_ks parameters parse and configure CartKSCoords",
         REQUIRE_THROWS_AS(CoordinateEmbedding(&pin), std::invalid_argument);
     }
 }
+
+TEST_CASE("Cylindrical parameters parse and configure CylMinkowskiCoords",
+    "[coordinates][cylindrical]")
+{
+    for (const std::string name :
+        {"cylindrical_minkowski", "cyl_minkowski", "cylindrical"}) {
+        parthenon::ParameterInput pin;
+        pin.SetString("coordinates", "base", name);
+        pin.SetString("coordinates", "transform", "null");
+
+        CoordinateEmbedding coords(&pin);
+
+        // Cylindrical is neither spherical nor Cartesian
+        REQUIRE_FALSE(coords.is_spherical());
+        REQUIRE(coords.is_cylindrical());
+        REQUIRE(coords.variant_names() == "CylMinkowskiCoords CylNullTransform");
+
+        // Flat space: no spin, no horizon
+        REQUIRE(coords.get_a() == Approx(0.0));
+        REQUIRE(coords.get_horizon() == Approx(0.0));
+
+        // The null transform for cylindrical bases bounds only the azimuth;
+        // r and z are mesh-set
+        REQUIRE(coords.startx(1) == Approx(-1.0));
+        REQUIRE(coords.stopx(1) == Approx(-1.0));
+        REQUIRE(coords.startx(2) == Approx(0.0));
+        REQUIRE(coords.stopx(2) == Approx(2.0 * M_PI));
+        REQUIRE(coords.startx(3) == Approx(-1.0));
+        REQUIRE(coords.stopx(3) == Approx(-1.0));
+    }
+}
+
+TEST_CASE("Spherical-only transforms are rejected for a cylindrical base",
+    "[coordinates][cylindrical]")
+{
+    for (const std::string transform : {"modified", "funky", "exponential", "mks"}) {
+        parthenon::ParameterInput pin;
+        pin.SetString("coordinates", "base", "cylindrical_minkowski");
+        pin.SetString("coordinates", "transform", transform);
+        // Avoid unrelated required-parameter errors for transforms that read them
+        pin.SetReal("coordinates", "hslope", 0.3);
+        pin.SetReal("coordinates", "mks_smooth", 0.5);
+        pin.SetReal("coordinates", "poly_xt", 0.825);
+        pin.SetReal("coordinates", "poly_alpha", 14.0);
+        pin.SetString("coordinates", "fmks_type", "nonsmooth");
+        pin.SetReal("coordinates", "fmks_zero_point", 0.0);
+        REQUIRE_THROWS_AS(CoordinateEmbedding(&pin), std::invalid_argument);
+    }
+}
+
+TEST_CASE("CylMinkowskiCoords metric is diag(-1, 1, r^2, 1) with sqrt|g| = r",
+    "[coordinates][cylindrical]")
+{
+    CylMinkowskiCoords cyl;
+
+    for (GReal r : {0.001, 0.13, 1.0, 2.7, 6.2831853}) {
+        for (GReal th : {-4.9, -1.1, 0.0, 2.3}) {
+            for (GReal z : {-2.5, 0.0, 3.9}) {
+                GReal X[GR_DIM] = {0., r, th, z};
+                Real gcov[GR_DIM][GR_DIM], gcon[GR_DIM][GR_DIM];
+                cyl.gcov_embed(X, gcov);
+
+                const Real expected_cov[GR_DIM][GR_DIM] = {{-1., 0., 0., 0.},
+                    {0., 1., 0., 0.}, {0., 0., r * r, 0.}, {0., 0., 0., 1.}};
+                for (int mu = 0; mu < GR_DIM; mu++)
+                    for (int nu = 0; nu < GR_DIM; nu++) {
+                        INFO("r=" << r << " th=" << th << " z=" << z << " gcov(" << mu
+                                  << "," << nu << ")");
+                        REQUIRE(
+                            gcov[mu][nu] == Approx(expected_cov[mu][nu]).epsilon(1e-12));
+                    }
+
+                // Determinant identity: det(g) = -r^2, so sqrt(|g|) = r
+                const GReal det = invert(&gcov[0][0], &gcon[0][0]);
+                REQUIRE(std::abs(det + r * r) < 1e-9 * std::max(1.0, r * r));
+
+                const Real expected_con[GR_DIM][GR_DIM] = {{-1., 0., 0., 0.},
+                    {0., 1., 0., 0.}, {0., 0., 1. / (r * r), 0.}, {0., 0., 0., 1.}};
+                for (int mu = 0; mu < GR_DIM; mu++)
+                    for (int nu = 0; nu < GR_DIM; nu++) {
+                        INFO("r=" << r << " gcon(" << mu << "," << nu << ")");
+                        REQUIRE(gcon[mu][nu] ==
+                                Approx(expected_con[mu][nu])
+                                    .margin(1e-9 * std::max(1.0, 1. / (r * r))));
+                    }
+            }
+        }
+    }
+
+    // The axis r=0 must not produce a singular (non-invertible) metric
+    GReal Xaxis[GR_DIM] = {0., 0., 1.2, 0.5};
+    Real gcov[GR_DIM][GR_DIM], gcon[GR_DIM][GR_DIM];
+    cyl.gcov_embed(Xaxis, gcov);
+    const GReal det = invert(&gcov[0][0], &gcon[0][0]);
+    REQUIRE(std::isfinite(det));
+    // Floored but non-degenerate, same sign as everywhere else
+    REQUIRE(det < 0.0);
+}
+
+TEST_CASE("Cylindrical coordinate conversion helpers agree with Cartesian values",
+    "[coordinates][cylindrical]")
+{
+    parthenon::ParameterInput pin;
+    pin.SetString("coordinates", "base", "cylindrical_minkowski");
+    pin.SetString("coordinates", "transform", "null");
+    CoordinateEmbedding coords(&pin);
+
+    for (GReal r : {0.05, 1.0, 4.2}) {
+        for (GReal az : {-3.0, -0.7, 0.0, 1.9, 5.1}) {
+            for (GReal z : {-3.3, 0.0, 2.4}) {
+                GReal X[GR_DIM] = {0., r, az, z};
+
+                const GReal x_ref = r * std::cos(az);
+                const GReal y_ref = r * std::sin(az);
+                const GReal R_ref = std::sqrt(r * r + z * z);
+                const GReal th_ref = std::atan2(r, z);
+
+                INFO("r=" << r << " az=" << az << " z=" << z);
+                REQUIRE(coords.x_of(X) == Approx(x_ref).margin(1e-12));
+                REQUIRE(coords.y_of(X) == Approx(y_ref).margin(1e-12));
+                REQUIRE(coords.z_of(X) == Approx(z).margin(1e-12));
+                REQUIRE(coords.r_of(X) == Approx(R_ref).margin(1e-12));
+                REQUIRE(coords.th_of(X) == Approx(th_ref).margin(1e-12));
+                REQUIRE(coords.phi_of(X) == Approx(az));
+
+                // Round-trip: Cartesian radius/azimuth reconstructed from the
+                // spherical-style conversions must recover (r, az, z)
+                const GReal x = coords.x_of(X), y = coords.y_of(X), zz = coords.z_of(X);
+                REQUIRE(std::sqrt(x * x + y * y) == Approx(r).margin(1e-12));
+                REQUIRE(zz == Approx(z).margin(1e-12));
+            }
+        }
+    }
+}
