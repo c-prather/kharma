@@ -433,7 +433,12 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
             auto bdir = KBoundaries::BoundaryDirection(bface);
             auto domain = KBoundaries::BoundaryDomain(bface);
             auto binner = KBoundaries::BoundaryIsInner(bface);
-            if (bdir == X2DIR && KBoundaries::IsPhysicalBoundary(pmb, bface)) {
+            const bool cylindrical = pmb->coords.coords.is_cylindrical();
+            // Spherical: polar bands on X2 faces.  Cylindrical: the axis band on the
+            // inner X1 face, with groups running in X2.
+            const bool ismr_face =
+                (cylindrical) ? (bdir == X1DIR && binner) : (bdir == X2DIR);
+            if (ismr_face && KBoundaries::IsPhysicalBoundary(pmb, bface)) {
                 // indices
                 // TODO also get ranges in cells from the beginning rather than using j_p
                 // & calculating j_c
@@ -441,7 +446,9 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
                 // Note these are invalid in X2! We use them only for X1/X3 directions
                 IndexRange3 bF1 = KDomain::GetRange(rc, domain, F1, ng, -ng);
                 IndexRange3 bF3 = KDomain::GetRange(rc, domain, F3, ng, -ng);
-                const int j_f = (binner) ? bCC.js : bCC.je + 1; // last physical face
+                const int j_f = (binner)
+                                    ? ((cylindrical) ? bCC.is : bCC.js)
+                                    : ((cylindrical) ? bCC.ie + 1 : bCC.je + 1);
                 const int jps =
                     (binner) ? j_f + (nlevels - 1)
                              : j_f - (nlevels -
@@ -456,8 +463,19 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
 
                 // Should we allow flux through the pole?
                 auto& bpars = pmesh->packages.Get("Boundaries")->AllParams();
-                const bool allow_flux = binner ? bpars.Get<bool>("excise_flux_inner_x2")
-                                               : bpars.Get<bool>("excise_flux_outer_x2");
+                const bool allow_flux =
+                    binner
+                        ? bpars.Get<bool>(
+                              (cylindrical) ? "excise_flux_inner_x1"
+                                            : "excise_flux_inner_x2")
+                        : bpars.Get<bool>("excise_flux_outer_x2");
+                // Like in ISMR::FixFlux, face B through the polar face is zeroed only
+                // when that face is truly degenerate: spherical poles always, the
+                // cylindrical axis only at r = 0
+                const bool zero_band_face =
+                    (cylindrical) ? (m::abs(G.Xf<1>(j_f)) < 1e-8) : true;
+
+                if (!cylindrical) {
 
                 // F1 average
                 pmb->par_for("B_CT_derefine_poles_avg_F1", bCC.ks, bCC.ke, j_p.s, j_p.e,
@@ -599,6 +617,138 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
                         B_Uf(F3, 0, k, j_c, i) =
                             B_avg(F3, 0, k, j_c, i) / G.Volume<F3>(k, j_c, i);
                     });
+                } else {
+                    // Cylindrical: band rows are indexed by i near the axis, groups of
+                    // cells run in j.  The F1 face B is the "band" face (like F2 in
+                    // spherical), F2 face B wraps (like F3), F3 is the "other"
+                    // direction (like F1).  Cylindrical bands only exist at inner_x1.
+
+                    // F3 average (faces along "other"/z direction within coarse groups)
+                    pmb->par_for("B_CT_derefine_poles_cyl_avg_F3", bF3.ks, bF3.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            const int coarse_cell_len = m::pow(2, (jps - i) + 1);
+                            const int j_fine =
+                                (j - ng) % coarse_cell_len; // this fine cell's j-index
+                                                            // within the coarse cell
+                            const int j_start = j - j_fine; // starting j-index of the
+                                                            // coarse cell
+
+                            Real avg = 0.;
+                            for (int jtemp = 0; jtemp < coarse_cell_len; ++jtemp)
+                                avg += B_Uf(F3, 0, k, j_start + jtemp, i) *
+                                       G.Volume<F3>(k, j_start + jtemp, i);
+                            avg /= coarse_cell_len;
+
+                            B_avg(F3, 0, k, j, i) = avg;
+                        });
+
+                    // F1 average (faces between band rows)
+                    pmb->par_for("B_CT_derefine_poles_cyl_avg_F1", bCC.ks, bCC.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            const int coarse_cell_len = m::pow(2, (jps - i) + 1);
+                            const int j_fine = (j - ng) % coarse_cell_len;
+                            const int j_start = j - j_fine;
+
+                            if (!allow_flux && zero_band_face && i == j_f) {
+                                // No face B through the axis face
+                                B_avg(F1, 0, k, j, i) = 0.;
+                            } else {
+                                Real avg = 0.;
+                                for (int jtemp = 0; jtemp < coarse_cell_len; ++jtemp)
+                                    avg += B_Uf(F1, 0, k, j_start + jtemp, i) *
+                                           G.Volume<F1>(k, j_start + jtemp, i);
+                                avg /= coarse_cell_len;
+
+                                B_avg(F1, 0, k, j, i) = avg;
+                            }
+                        });
+
+                    // F2 average (faces along the wrap direction: preserve divB=0
+                    // inside coarse cells, mirroring the spherical F3 construction)
+                    pmb->par_for("B_CT_derefine_poles_cyl_avg_F2", bCC.ks, bCC.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            const int current_lv = jps - i;
+                            const int c_half = m::pow(2, current_lv);
+                            const int coarse_cell_len = 2 * c_half;
+                            const int j_fine = (j - ng) % coarse_cell_len;
+                            const int j_start = j - j_fine;
+                            const int j_half = j_start + c_half;
+                            const int j_end = j_start + coarse_cell_len;
+
+                            if ((j - ng) % coarse_cell_len == 0) {
+                                // Don't modify faces of the coarse cells
+                                B_avg(F2, 0, k, j, i) =
+                                    B_Uf(F2, 0, k, j, i) * G.Volume<F2>(k, j, i);
+                            } else {
+                                // The internal faces will take care of divB=0.  The two
+                                // faces of the coarse cell remain unchanged: compute the
+                                // central internal face from the sum of F1 face B in each
+                                // half of the coarse cell (highest internal level first),
+                                // then interpolate.
+                                Real c_left_v = 0., c_right_v = 0.;
+                                for (int jtemp = 0; jtemp < c_half; ++jtemp) {
+                                    c_left_v +=
+                                        B_Uf(F1, 0, k, j_half - 1 - jtemp, i + offset) *
+                                        G.Volume<F1>(k, j_half - 1 - jtemp, i + offset);
+                                    c_right_v +=
+                                        B_Uf(F1, 0, k, j_half + jtemp, i + offset) *
+                                        G.Volume<F1>(k, j_half + jtemp, i + offset);
+                                }
+                                const Real B_start =
+                                    B_Uf(F2, 0, k, j_start, i) *
+                                    G.Volume<F2>(k, j_start, i);
+                                const Real B_end =
+                                    B_Uf(F2, 0, k, j_end, i) * G.Volume<F2>(k, j_end, i);
+                                const Real B_center =
+                                    (B_start + B_end + point_out * (c_right_v - c_left_v)) /
+                                    2.;
+
+                                if (j == j_half) {
+                                    B_avg(F2, 0, k, j, i) = B_center;
+                                } else if (j < j_half) {
+                                    B_avg(F2, 0, k, j, i) =
+                                        ((c_half - j_fine) * B_start + j_fine * B_center) /
+                                        (c_half);
+                                } else {
+                                    B_avg(F2, 0, k, j, i) =
+                                        ((j_fine - c_half) * B_end +
+                                            (coarse_cell_len - j_fine) * B_center) /
+                                        (c_half);
+                                }
+                            }
+                        });
+
+                    // F3 write
+                    pmb->par_for("B_CT_derefine_poles_cyl_F3", bF3.ks, bF3.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            B_Uf(F3, 0, k, j, i) =
+                                B_avg(F3, 0, k, j, i) / G.Volume<F3>(k, j, i);
+                        });
+                    // F1 write
+                    pmb->par_for("B_CT_derefine_poles_cyl_F1", bCC.ks, bCC.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            B_Uf(F1, 0, k, j, i) =
+                                B_avg(F1, 0, k, j, i) / G.Volume<F1>(k, j, i);
+                        });
+                    // F2 write
+                    pmb->par_for("B_CT_derefine_poles_cyl_F2", bCC.ks, bCC.ke,
+                        bCC.js, bCC.je, j_p.s, j_p.e,
+                        KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+                        {
+                            B_Uf(F2, 0, k, j, i) =
+                                B_avg(F2, 0, k, j, i) / G.Volume<F2>(k, j, i);
+                        });
+                }
             }
         }
     }

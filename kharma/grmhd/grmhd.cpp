@@ -247,12 +247,15 @@ std::shared_ptr<KHARMAPackage> Initialize(
         hst_vars.emplace_back(parthenon::HistoryOutputVar(UserHistoryOperation::sum,
             Reductions::Total<Reductions::Var::abs_mix_T03>, "AbsX3_Mom"));
     }
-    // TODO these are probably more useful at/within/without certain radii
-    if (do_all || KHARMA::FieldIsOutput(pin, "luminosities")) {
-        hst_vars.emplace_back(parthenon::HistoryOutputVar(UserHistoryOperation::sum,
-            Reductions::Total<Reductions::Var::eht_lum>, "EHT_Lum_Proxy"));
-        hst_vars.emplace_back(parthenon::HistoryOutputVar(UserHistoryOperation::sum,
-            Reductions::Total<Reductions::Var::jet_lum>, "Jet_Lum"));
+    // Luminosities are defined w.r.t. the BH, so require a domain around it
+    if (pin->GetBoolean("coordinates", "domain_intersects_eh") &&
+        (do_all || KHARMA::FieldIsOutput(pin, "luminosities"))) {
+        hst_vars.emplace_back(parthenon::HistoryOutputVar(
+            UserHistoryOperation::sum, Reductions::EHTLumProxy, "EHT_Lum_Proxy"));
+        hst_vars.emplace_back(parthenon::HistoryOutputVar(
+            UserHistoryOperation::sum, Reductions::JetLumAtEH, "Jet_Lum_EH"));
+        hst_vars.emplace_back(parthenon::HistoryOutputVar(
+            UserHistoryOperation::sum, Reductions::JetLumAtR, "Jet_Lum"));
     }
     // Event horizon fluxes
     if (pin->GetBoolean("coordinates", "domain_intersects_eh")) {
@@ -420,8 +423,8 @@ Real EstimateTimestep(MeshData<Real>* md)
     // Internal SMR adds a factor to dx3 at poles based on larger cell width
     // TODO distinguish polar from other ISMR if more modes are added
     const bool ismr_poles = pmesh->packages.AllPackages().count("ISMR");
-    const uint ismr_nlevels = (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<uint>("nlevels") : 0;
-    const bool ismr2 = (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<bool>("second_order") : false;
+    const uint ismr_nlevels =
+        (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<uint>("nlevels") : 0;
 
     // TODO version preserving location, with switch to keep this fast one
     // TODO maybe split normal vs funky/additional timesteps (ISMR, excised polar)?
@@ -435,6 +438,11 @@ Real EstimateTimestep(MeshData<Real>* md)
             KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::inner_x2);
         const bool is_outer_x2 =
             KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::outer_x2);
+        // In cylindrical coordinates the ISMR band lives at the axis (inner X1) and
+        // coarsens rows in X2, so the enlarged-cell factor applies to the X2 term
+        const bool is_cyl = pmb->coords.coords.is_cylindrical();
+        const bool is_inner_x1 =
+            KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::inner_x1);
 
         const auto& cmax_mhd = rc->PackVariables(std::vector<std::string>{"Flux.cmax"});
         const auto& cmin_mhd = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
@@ -462,14 +470,19 @@ Real EstimateTimestep(MeshData<Real>* md)
             {
                 const auto& G = cmax.GetCoords();
                 int ismr_factor = 1;
+                int ismr_factor_az = 1;
                 double excise_factor = 1.0;
                 double courant_limit = 1.0;
                 if (ismr_poles && is_inner_x2 && j < (b.js + ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (j - b.js));
-                    courant_limit = ismr2 ? 1.0 : 0.5;
+                    courant_limit = 0.5;
                 }
                 if (ismr_poles && is_outer_x2 && j > (b.je - ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (b.je - j));
+                    courant_limit = 0.5;
+                }
+                if (ismr_poles && is_cyl && is_inner_x1 && i < (b.is + ismr_nlevels)) {
+                    ismr_factor_az = m::pow(2, ismr_nlevels - (i - b.is));
                     courant_limit = ismr2 ? 1.0 : 0.5;
                 }
 
@@ -483,7 +496,7 @@ Real EstimateTimestep(MeshData<Real>* md)
                     courant_limit /
                     ((m::max(cmax(V1, k, j, i), cmin(V1, k, j, i)) / G.Dxc<1>(i)) +
                         (m::max(cmax(V2, k, j, i), cmin(V2, k, j, i)) /
-                            (G.Dxc<2>(j) * excise_factor)) +
+                            (G.Dxc<2>(j) * excise_factor * ismr_factor_az)) +
                         (m::max(cmax(V3, k, j, i), cmin(V3, k, j, i)) /
                             (G.Dxc<3>(k) * ismr_factor)));
 

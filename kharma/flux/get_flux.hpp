@@ -98,6 +98,8 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
         rad_opac.const_kappa_sc = rad_pars.Get<Real>("const_kappa_sc");
         rad_opac.units_cgs =
             packages.Get("Units")->AllParams().Get<Units::UnitConversions>("unit_conv");
+        rad_opac.mean_molecular_weight = rad_pars.Get<Real>("mean_molecular_weight");
+        rad_opac.regime = rad_pars.Get<RadM1::RadOpac::FitType>("regime");
         if (packages.AllPackages().count("opacity")) {
             rad_opac.sing_opac =
                 packages.Get("opacity")->AllParams().Get<Microphysics::Opacities>(
@@ -221,17 +223,29 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
 #else
                 } else if constexpr (dir == 2) {
 #endif
-                    KReconstruction::reconstruct<Recon>(P_all(bl, p, k, j - 2, i),
-                        P_all(bl, p, k, j - 1, i), P_all(bl, p, k, j, i),
-                        P_all(bl, p, k, j + 1, i), P_all(bl, p, k, j + 2, i),
-                        Pr_all(bl, p, k, j, i), Pl_all(bl, p, k, j + 1, i));
+                    // Cylindrical ISMR: rows near the axis (inner X1) are grouped in
+                    // X2, so X2 reconstruction there must match the linear
+                    // reconstruction ISMR's coarse fluxes use
+                    if (G.coords.is_cylindrical() && i < ng_plus_nlevels) {
+                        KReconstruction::reconstruct<RType::linear_mc>(
+                            P_all(bl, p, k, j - 2, i), P_all(bl, p, k, j - 1, i),
+                            P_all(bl, p, k, j, i), P_all(bl, p, k, j + 1, i),
+                            P_all(bl, p, k, j + 2, i), Pr_all(bl, p, k, j, i),
+                            Pl_all(bl, p, k, j + 1, i));
+                    } else {
+                        KReconstruction::reconstruct<Recon>(
+                            P_all(bl, p, k, j - 2, i), P_all(bl, p, k, j - 1, i),
+                            P_all(bl, p, k, j, i), P_all(bl, p, k, j + 1, i),
+                            P_all(bl, p, k, j + 2, i), Pr_all(bl, p, k, j, i),
+                            Pl_all(bl, p, k, j + 1, i));
+                    }
 #ifdef KOKKOS_ENABLE_CUDA
                 } else if (dir == 3) {
 #else
                 } else if constexpr (dir == 3) {
 #endif
-                    if (j < ng_plus_nlevels ||
-                        j > P_all.GetDim(2) - 1 - ng_plus_nlevels) {
+                    if (!G.coords.is_cylindrical() && (j < ng_plus_nlevels ||
+                        j > P_all.GetDim(2) - 1 - ng_plus_nlevels)) {
                         KReconstruction::reconstruct<RType::linear_mc>(
                             P_all(bl, p, k - 2, j, i), P_all(bl, p, k - 1, j, i),
                             P_all(bl, p, k, j, i), P_all(bl, p, k + 1, j, i),
