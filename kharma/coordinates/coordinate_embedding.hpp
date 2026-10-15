@@ -100,6 +100,11 @@ class CoordinateEmbedding
         } else if (PortsOfCall::holds_alternative<CartMinkowskiCoords>(base_in)) {
             base.emplace<CartMinkowskiCoords>(
                 PortsOfCall::get<CartMinkowskiCoords>(base_in));
+        } else if (PortsOfCall::holds_alternative<CartKSCoords>(base_in)) {
+            base.emplace<CartKSCoords>(PortsOfCall::get<CartKSCoords>(base_in));
+        } else if (PortsOfCall::holds_alternative<CylMinkowskiCoords>(base_in)) {
+            base.emplace<CylMinkowskiCoords>(
+                PortsOfCall::get<CylMinkowskiCoords>(base_in));
         } else if (PortsOfCall::holds_alternative<SphBLCoords>(base_in)) {
             base.emplace<SphBLCoords>(PortsOfCall::get<SphBLCoords>(base_in));
         } else if (PortsOfCall::holds_alternative<SphKSCoords>(base_in)) {
@@ -113,6 +118,9 @@ class CoordinateEmbedding
         if (PortsOfCall::holds_alternative<NullTransform>(transform_in)) {
             transform.emplace<NullTransform>(
                 PortsOfCall::get<NullTransform>(transform_in));
+        } else if (PortsOfCall::holds_alternative<CylNullTransform>(transform_in)) {
+            transform.emplace<CylNullTransform>(
+                PortsOfCall::get<CylNullTransform>(transform_in));
         } else if (PortsOfCall::holds_alternative<ExponentialTransform>(transform_in)) {
             transform.emplace<ExponentialTransform>(
                 PortsOfCall::get<ExponentialTransform>(transform_in));
@@ -147,6 +155,12 @@ class CoordinateEmbedding
             base.emplace<SphMinkowskiCoords>(SphMinkowskiCoords());
         } else if (base_str == "cartesian_minkowski" || base_str == "minkowski") {
             base.emplace<CartMinkowskiCoords>(CartMinkowskiCoords());
+        } else if (base_str == "cartesian_ks" || base_str == "cart_ks") {
+            GReal a = pin->GetReal("coordinates", "a");
+            base.emplace<CartKSCoords>(CartKSCoords(a));
+        } else if (base_str == "cylindrical_minkowski" || base_str == "cyl_minkowski" ||
+                   base_str == "cylindrical") {
+            base.emplace<CylMinkowskiCoords>(CylMinkowskiCoords());
         } else if (base_str == "spherical_ks" || base_str == "ks" ||
                    base_str == "spherical_ks_extg" || base_str == "ks_extg") {
             GReal a = pin->GetReal("coordinates", "a");
@@ -176,10 +190,13 @@ class CoordinateEmbedding
         }
 
         bool spherical = is_spherical();
+        bool cylindrical = is_cylindrical();
 
         if (transform_str == "null" || transform_str == "none") {
             if (spherical) {
                 transform.emplace<SphNullTransform>(SphNullTransform());
+            } else if (cylindrical) {
+                transform.emplace<CylNullTransform>(CylNullTransform());
             } else {
                 transform.emplace<NullTransform>(NullTransform());
             }
@@ -291,6 +308,14 @@ class CoordinateEmbedding
             },
             base);
     }
+    // Note this keys on the only cylindrical base system. Unlike is_spherical(),
+    // which reads a member, this uses the variant type directly; if cylindrical
+    // variants multiply (e.g. cylindrical KS), give BaseCoords a "cylindrical"
+    // member and visit it instead.
+    KOKKOS_INLINE_FUNCTION bool is_cylindrical() const
+    {
+        return PortsOfCall::holds_alternative<CylMinkowskiCoords>(base);
+    }
     KOKKOS_INLINE_FUNCTION bool is_transformed() const
     {
         return !PortsOfCall::holds_alternative<NullTransform>(transform);
@@ -298,6 +323,7 @@ class CoordinateEmbedding
     KOKKOS_INLINE_FUNCTION GReal get_horizon() const
     {
         if (PortsOfCall::holds_alternative<SphKSCoords>(base) ||
+            PortsOfCall::holds_alternative<CartKSCoords>(base) ||
             PortsOfCall::holds_alternative<SphBLCoords>(base) ||
             PortsOfCall::holds_alternative<SphKSExtG>(base) ||
             PortsOfCall::holds_alternative<SphBLExtG>(base)) {
@@ -485,6 +511,8 @@ class CoordinateEmbedding
             transform);
         if (is_spherical()) {
             return Xembed[1];
+        } else if (is_cylindrical()) {
+            return m::sqrt(SQR(Xembed[1]) + SQR(Xembed[3]));
         } else {
             return m::sqrt(SQR(Xembed[1]) + SQR(Xembed[2]) + SQR(Xembed[3]));
         }
@@ -500,6 +528,9 @@ class CoordinateEmbedding
             transform);
         if (is_spherical()) {
             return Xembed[2];
+        } else if (is_cylindrical()) {
+            // Polar angle from z; cylindrical Xembed[2] is the *azimuth*
+            return m::atan2(Xembed[1], Xembed[3]);
         } else {
             return m::atan2(m::sqrt(SQR(Xembed[1]) + SQR(Xembed[2])), Xembed[3]);
         }
@@ -515,6 +546,8 @@ class CoordinateEmbedding
             transform);
         if (is_spherical()) {
             return Xembed[3];
+        } else if (is_cylindrical()) {
+            return Xembed[2]; // azimuth is the embed system's x2
         } else {
             return m::atan2(Xembed[2], Xembed[1]);
         }
@@ -528,7 +561,9 @@ class CoordinateEmbedding
                 self.coord_to_embed(Xnative, Xembed);
             },
             transform);
-        if (!is_spherical()) {
+        if (is_cylindrical()) {
+            return Xembed[1] * m::cos(Xembed[2]);
+        } else if (!is_spherical()) {
             return Xembed[1];
         } else {
             return Xembed[1] * m::sin(Xembed[2]) * m::cos(Xembed[3]);
@@ -543,7 +578,9 @@ class CoordinateEmbedding
                 self.coord_to_embed(Xnative, Xembed);
             },
             transform);
-        if (!is_spherical()) {
+        if (is_cylindrical()) {
+            return Xembed[1] * m::sin(Xembed[2]);
+        } else if (!is_spherical()) {
             return Xembed[2];
         } else {
             return Xembed[1] * m::sin(Xembed[2]) * m::sin(Xembed[3]);
@@ -558,7 +595,9 @@ class CoordinateEmbedding
                 self.coord_to_embed(Xnative, Xembed);
             },
             transform);
-        if (!is_spherical()) {
+        if (is_cylindrical()) {
+            return Xembed[3]; // axial coordinate is the embed system's x3
+        } else if (!is_spherical()) {
             return Xembed[3];
         } else {
             return Xembed[1] * m::cos(Xembed[2]);

@@ -47,6 +47,7 @@ set(KHARMA_TEST_INCLUDE_DIRS
 set(KHARMA_UNIT_TEST_SOURCES
   catch2_define.cpp
   test_kokkos.cpp
+  test_coordinates.cpp
   test_gray_opacities.cpp
 )
 

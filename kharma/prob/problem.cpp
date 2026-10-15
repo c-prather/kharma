@@ -47,6 +47,7 @@
 
 // Problem initialization headers
 #include "bondi.hpp"
+#include "cylmodes.hpp"
 #include "entropy_wave.hpp"
 #include "explosion.hpp"
 #include "fm_torus.hpp"
@@ -103,6 +104,8 @@ void KHARMA::ProblemGenerator(MeshBlock* pmb, ParameterInput* pin)
         status = InitializeExplosion(rc, pin);
     } else if (prob == "entropy_wave") {
         status = InitializeEntropyWave(rc, pin);
+    } else if (prob == "cylmodes") {
+        status = InitializeCylModes(rc, pin);
     } else if (prob == "kelvin_helmholtz") {
         status = InitializeKelvinHelmholtz(rc, pin);
     } else if (prob == "shock") {
