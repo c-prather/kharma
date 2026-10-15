@@ -54,8 +54,14 @@ transform = null
 # These x1 functions are replaced by the analytic mode solution at problem
 # init (SetCylModes); outflow is only a placeholder
 <boundaries>
+# Dirichlet: the analytic mode solution is imposed at every stage by
+# SetCylModes. zero_EMF (default for dirichlet) is REQUIRED for face_ct
+# stability: with outflow faces the default EMF is nonzero and B diverges
+# at the axis.
 inner_x1 = outflow
 outer_x1 = outflow
+zero_EMF_inner_x1 = true
+zero_EMF_outer_x1 = true
 inner_x2 = periodic
 outer_x2 = periodic
 inner_x3 = periodic
