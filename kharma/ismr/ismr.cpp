@@ -34,8 +34,13 @@
 #include "ismr.hpp"
 
 #include "domain.hpp"
+#include "flux.hpp"
+#include "flux_functions.hpp"
+#include "grmhd_functions.hpp"
 #include "inverter.hpp"
 #include "kharma.hpp"
+#include "microphysics/eos_kharma/eos_kharma.hpp"
+#include "reconstruction.hpp"
 #include <stdexcept>
 
 std::shared_ptr<KHARMAPackage> ISMR::Initialize(
@@ -107,6 +112,14 @@ std::shared_ptr<KHARMAPackage> ISMR::Initialize(
     if (!cylindrical && pin->GetInteger("parthenon/meshblock", "nx3") == 1)
         throw std::runtime_error(
             "Internal SMR is not compatible with 2D blocks or meshes!");
+
+    // Second-order ISMR replaces the wrap-direction fluxes with effective fluxes
+    // over each coarse group. Without it ISMR is only first-order derefinement.
+    bool second_order = pin->GetOrAddBoolean("ismr", "second_order", true);
+    params.Add("second_order", second_order);
+    if (second_order) {
+        pkg->FixFlux = ISMR::FixFlux;
+    }
 
     // TODO register a split-operator callback?
 
@@ -279,7 +292,7 @@ namespace
  */
 template <int FACE_DIR, int WRAP_DIR>
 TaskStatus FixFluxBoundary(
-    std::shared_ptr<MeshBlockData<Real>& rc, bool binner, int nlevels)
+    std::shared_ptr<MeshBlockData<Real>>& rc, bool binner, int nlevels)
 {
     constexpr int OTHER_DIR = 6 - FACE_DIR - WRAP_DIR;
     static_assert(

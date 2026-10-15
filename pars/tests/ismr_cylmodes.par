@@ -1,0 +1,104 @@
+# ISMR cylindrical linear modes: the cylmodes Alfven wave (m=1, propagating in
+# the azimuthal direction) on a cylindrical (t, r, theta, z) grid with an
+# internal SMR band of `nlevels` rows coarsened in theta at the inner X1
+# boundary.  Fixes through the inner face are handled per the axis rule
+# (zero-area only at r=0).  The wake from the banded rows must converge away.
+
+<parthenon/job>
+problem_id = cylmodes
+
+<cylmodes>
+# Background: B^theta = B0 native (physical B_phi = B0*r), p(r) = p0 - B0^2 r^2
+rho0 = 1.0
+p0 = 1.0
+B0 = 0.1
+# Mode: axis-regular (m=1) Alfven wave, z-polarized, +theta propagation
+k2 = 1.0
+amp = 1.0e-3
+phase = 0.0
+prop = 1
+# Non-integer periods so the state lands mid-orbit (see cylmodes.par)
+periods = 0.75
+
+# Internal SMR: 2 rows of the inner X1 boundary coarsened in the azimuth
+<ismr>
+on = true
+nlevels = 2
+second_order = true
+
+# Size and parameters of the full mesh
+<parthenon/mesh>
+# r: near-axis to 2*pi
+nx1 = 64
+x1min = 0.1
+x1max = 6.283185307179586
+# theta: exactly one azimuthal sweep; the m=1 mode has one wavelength around it
+nx2 = 64
+x2min = 0.0
+x2max = 6.283185307179586
+nx3 = 1
+x3min = 0.0
+x3max = 1.0
+
+<parthenon/meshblock>
+# The FULL azimuth must live in one block: ISMR wraps rows within a block
+nx1 = 32
+nx2 = 64
+nx3 = 1
+
+# Cylindrical Minkowski, ordered (t, r, theta, z): 2D r/theta runs collapse x3
+<coordinates>
+base = cylindrical_minkowski
+transform = null
+
+# These x1 functions are replaced by the analytic mode solution at problem
+# init (SetCylModes); outflow is only a placeholder
+<boundaries>
+inner_x1 = outflow
+outer_x1 = outflow
+inner_x2 = periodic
+outer_x2 = periodic
+inner_x3 = periodic
+outer_x3 = periodic
+
+<parthenon/time>
+# tlim is overridden by the problem: `periods` periods at the outer boundary
+tlim = 5.0
+integrator = rk2
+dt_min = 0.0001
+
+<GRMHD>
+cfl = 0.9
+gamma = 1.6666666666667
+implicit = false
+
+<flux>
+type = llf
+reconstruction = weno5
+
+<b_field>
+solver = face_ct
+implicit = false
+# The problem seeds B itself; no b_field seed type
+
+<floors>
+disable_floors = true
+
+<debug>
+verbose = 0
+extra_checks = 1
+flag_verbose = 0
+
+<driver>
+type = kharma
+
+<parthenon/output0>
+file_type = hdf5
+write_xdmf = false
+dt = 1000.
+single_precision_output = false
+variables = prims, divB
+
+<parthenon/output1>
+file_type = hst
+dt = 1.0

@@ -1,0 +1,86 @@
+# Spherical ISMR smoke: Alfven modes on a coarse spherical (t, r, th, phi) grid
+# with an internal SMR band of nlevels rows coarsened in phi at each pole.
+# Small on purpose (smoke + short convergence probe); the azimuth must live in
+# one block (ISMR wraps rows within a block).
+
+<parthenon/job>
+problem_id = mhdmodes
+
+<mhdmodes>
+nmode = 3
+dir = 3
+
+<ismr>
+on = true
+nlevels = 2
+second_order = true
+
+<parthenon/mesh>
+nx1 = 24
+x1min = 0.0
+x1max = 1.0
+
+nx2 = 24
+x2min = 0.0
+x2max = 1.0
+
+nx3 = 48
+x3min = 0.0
+x3max = 6.283185307179586
+
+<parthenon/meshblock>
+nx1 = 24
+nx2 = 24
+nx3 = 48
+
+<coordinates>
+base = spherical_minkowski
+transform = null
+
+<boundaries>
+inner_x1 = outflow
+outer_x1 = outflow
+inner_x2 = periodic
+outer_x2 = periodic
+inner_x3 = periodic
+outer_x3 = periodic
+
+<parthenon/time>
+tlim = 5.0
+integrator = rk2
+dt_min = 0.0001
+
+<GRMHD>
+cfl = 0.9
+gamma = 1.333333
+implicit = false
+
+<flux>
+type = llf
+reconstruction = weno5
+
+<b_field>
+solver = face_ct
+implicit = false
+
+<floors>
+disable_floors = true
+
+<debug>
+verbose = 0
+extra_checks = 1
+flag_verbose = 0
+
+<driver>
+type = kharma
+
+<parthenon/output0>
+file_type = hdf5
+write_xdmf = false
+dt = 1000.
+single_precision_output = false
+variables = prims, divB
+
+<parthenon/output1>
+file_type = hst
+dt = 1.0

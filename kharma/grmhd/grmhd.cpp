@@ -425,6 +425,8 @@ Real EstimateTimestep(MeshData<Real>* md)
     const bool ismr_poles = pmesh->packages.AllPackages().count("ISMR");
     const uint ismr_nlevels =
         (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<int>("nlevels") : 0;
+    const bool ismr2 =
+        (ismr_poles) ? pmesh->packages.Get("ISMR")->Param<bool>("second_order") : false;
 
     // TODO version preserving location, with switch to keep this fast one
     // TODO maybe split normal vs funky/additional timesteps (ISMR, excised polar)?
@@ -475,15 +477,15 @@ Real EstimateTimestep(MeshData<Real>* md)
                 double courant_limit = 1.0;
                 if (ismr_poles && is_inner_x2 && j < (b.js + ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (j - b.js));
-                    courant_limit = 0.5;
+                    courant_limit = ismr2 ? 1.0 : 0.5;
                 }
                 if (ismr_poles && is_outer_x2 && j > (b.je - ismr_nlevels)) {
                     ismr_factor = m::pow(2, ismr_nlevels - (b.je - j));
-                    courant_limit = 0.5;
+                    courant_limit = ismr2 ? 1.0 : 0.5;
                 }
                 if (ismr_poles && is_cyl && is_inner_x1 && i < (b.is + ismr_nlevels)) {
                     ismr_factor_az = m::pow(2, ismr_nlevels - (i - b.is));
-                    courant_limit = 0.5;
+                    courant_limit = ismr2 ? 1.0 : 0.5;
                 }
 
                 if (excise_inner_x2 && is_inner_x2 && j == b.js) {
