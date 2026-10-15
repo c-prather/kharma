@@ -214,10 +214,21 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                         const int& i)
             {
                 const auto& G = U_all.GetCoords(bl);
-                KReconstruction::reconstruct<Recon>(P_all(bl, p, k, j - 2, i),
-                    P_all(bl, p, k, j - 1, i), P_all(bl, p, k, j, i),
-                    P_all(bl, p, k, j + 1, i), P_all(bl, p, k, j + 2, i),
-                    Pr_all(bl, p, k, j, i), Pl_all(bl, p, k, j + 1, i));
+                // Cylindrical ISMR: rows near the axis (inner X1) are grouped along
+                // X2; use the same linear reconstruction there that the ISMR
+                // effective-flux construction assumes (mirrors the dir==3 spherical rule).
+                if (use_ismr && G.coords.is_cylindrical() && i < ng_plus_nlevels) {
+                    KReconstruction::reconstruct<RType::linear_mc>(
+                        P_all(bl, p, k, j - 2, i), P_all(bl, p, k, j - 1, i),
+                        P_all(bl, p, k, j, i), P_all(bl, p, k, j + 1, i),
+                        P_all(bl, p, k, j + 2, i), Pr_all(bl, p, k, j, i),
+                        Pl_all(bl, p, k, j + 1, i));
+                } else {
+                    KReconstruction::reconstruct<Recon>(P_all(bl, p, k, j - 2, i),
+                        P_all(bl, p, k, j - 1, i), P_all(bl, p, k, j, i),
+                        P_all(bl, p, k, j + 1, i), P_all(bl, p, k, j + 2, i),
+                        Pr_all(bl, p, k, j, i), Pl_all(bl, p, k, j + 1, i));
+                }
             });
     } else if (dir == 3 && use_ismr) {
         pmb0->par_for("calc_flux_recon", block.s, block.e, 0, P_all.GetDim(4) - 1, bc.ks,
@@ -229,7 +240,11 @@ inline TaskStatus GetFlux(MeshData<Real>* md)
                         const int& i)
             {
                 const auto& G = U_all.GetCoords(bl);
-                if (j < ng_plus_nlevels || j > P_all.GetDim(2) - 1 - ng_plus_nlevels) {
+                // Spherical polar band: linear reconstruction in phi. In cylindrical
+                // coordinates X2 is the wrap direction and X3 is z (no polar band), so
+                // this rule applies only when NOT cylindrical.
+                if (!G.coords.is_cylindrical() && (j < ng_plus_nlevels ||
+                    j > P_all.GetDim(2) - 1 - ng_plus_nlevels)) {
                     KReconstruction::reconstruct<RType::linear_mc>(
                         P_all(bl, p, k - 2, j, i), P_all(bl, p, k - 1, j, i),
                         P_all(bl, p, k, j, i), P_all(bl, p, k + 1, j, i),

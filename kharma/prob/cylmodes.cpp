@@ -39,6 +39,12 @@
 TaskStatus SetCylModesImpl(std::shared_ptr<MeshBlockData<Real>>& rc, IndexDomain domain)
 {
     auto pmb = rc->GetBlockPointer();
+    // ApplyBoundary is invoked over many different packs (fluid boundaries, EMF
+    // boundaries with face_ct, solve/GMG boundaries...).  As with the time-analytic
+    // Bondi/Hubble boundaries, only act on packs that actually carry the fluid
+    // primitives; EMF-only or other partial packs pass through.
+    if (!rc->HasVariable("prims.rho"))
+        return TaskStatus::complete;
     GridScalar rho = rc->Get("prims.rho").data;
     GridScalar u = rc->Get("prims.u").data;
     GridVector uvec = rc->Get("prims.uvec").data;
