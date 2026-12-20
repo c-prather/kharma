@@ -77,22 +77,6 @@ std::shared_ptr<KHARMAPackage> Initialize(
     auto pkg = std::make_shared<KHARMAPackage>("GRMHD");
     Params& params = pkg->AllParams();
 
-    // GRMHD PARAMETERS
-    // Fluid gamma for ideal EOS.  Don't guess this.
-    // Only ideal EOS are supported, though modifying gamma based on
-    // local temperatures would be straightforward.
-    // Prefer <eos>/gamma; fall back to <GRMHD>/gamma for backward compatibility.
-    double gamma;
-    if (pin->DoesParameterExist("eos", "gamma")) {
-        gamma = pin->GetReal("eos", "gamma");
-    } else if (pin->DoesParameterExist("GRMHD", "gamma")) {
-        gamma = pin->GetReal("GRMHD", "gamma");
-    } else {
-        throw std::runtime_error(
-            "GRMHD requires that gamma be specified in <eos> or <GRMHD> block!");
-    }
-    params.Add("gamma", gamma);
-
     // Proportion of courant condition for timesteps
     double cfl = pin->GetOrAddReal("GRMHD", "cfl", 0.9);
     params.Add("cfl", cfl);
@@ -446,20 +430,21 @@ Real EstimateTimestep(MeshData<Real>* md)
         const bool is_inner_x1 =
             KBoundaries::IsPhysicalBoundary(pmb, BoundaryFace::inner_x1);
 
-        const auto& cmax_mhd = rc->PackVariables(std::vector<std::string>{"Flux.cmax"});
-        const auto& cmin_mhd = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
+        const auto& cmax = rc->PackVariables(std::vector<std::string>{"Flux.cmax"});
+        const auto& cmin = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
 
         // Out of the Package modification RADM1.
-        // If radiation package is present, use radiation cmax and cmin for timestep
-        // calculation instead of MHD cmax and cmin
+        // With radiation, the step must satisfy the CFL condition of both the MHD and
+        // the radiation fluxes, so we gotta be careful since in optically thick zones the
+        // radiation speeds can be below the fast magnetosonic speed.
         const bool use_rad = pmesh->packages.AllPackages().count("RadM1");
 
-        const auto& cmax =
+        const auto& cmax_rad =
             (use_rad) ? rc->PackVariables(std::vector<std::string>{"Flux.cmax_rad"})
-                      : cmax_mhd;
-        const auto& cmin =
+                      : cmax;
+        const auto& cmin_rad =
             (use_rad) ? rc->PackVariables(std::vector<std::string>{"Flux.cmin_rad"})
-                      : cmin_mhd;
+                      : cmin;
 
         auto& boundaries = pmesh->packages.Get<KHARMAPackage>("Boundaries")->AllParams();
         const bool excise_inner_x2 = boundaries.Get<bool>("excise_flux_inner_x2");
@@ -494,13 +479,18 @@ Real EstimateTimestep(MeshData<Real>* md)
                     excise_factor = 0.5;
                 }
 
+                const Real c1 = m::max(m::max(cmax(V1, k, j, i), cmin(V1, k, j, i)),
+                    m::max(cmax_rad(V1, k, j, i), cmin_rad(V1, k, j, i)));
+                const Real c2 = m::max(m::max(cmax(V2, k, j, i), cmin(V2, k, j, i)),
+                    m::max(cmax_rad(V2, k, j, i), cmin_rad(V2, k, j, i)));
+                const Real c3 = m::max(m::max(cmax(V3, k, j, i), cmin(V3, k, j, i)),
+                    m::max(cmax_rad(V3, k, j, i), cmin_rad(V3, k, j, i)));
+
                 double ndt_zone =
                     courant_limit /
-                    ((m::max(cmax(V1, k, j, i), cmin(V1, k, j, i)) / G.Dxc<1>(i)) +
-                        (m::max(cmax(V2, k, j, i), cmin(V2, k, j, i)) /
-                            (G.Dxc<2>(j) * excise_factor * ismr_factor_az)) +
-                        (m::max(cmax(V3, k, j, i), cmin(V3, k, j, i)) /
-                            (G.Dxc<3>(k) * ismr_factor)));
+                    ((c1 / G.Dxc<1>(i)) +
+                        (c2 / (G.Dxc<2>(j) * excise_factor * ismr_factor_az)) +
+                        (c3 / (G.Dxc<3>(k) * ismr_factor)));
 
                 if (!m::isnan(ndt_zone) && (ndt_zone < local_result)) {
                     local_result = ndt_zone;
@@ -731,8 +721,9 @@ void CancelBoundaryU3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
                 {
                     P(m_p.U3, k, jf, i) -= U3_avg;
 
-                    // Apply floors
-                    Floors::apply_geo_floors(G, P, m_p, k, jf, i, floors, Loci::center);
+                    // Apply floors TODO reintroduce if necessary
+                    // Floors::apply_geo_floors(G, P, m_p, k, jf, i, floors,
+                    // Loci::center);
 
                     // Always PtoU, we modified P.  Accommodate EMHD
                     Flux::p_to_u_mhd(G, P, m_p, emhd_params, eos, k, jf, i, U, m_u);
@@ -812,14 +803,6 @@ void CancelBoundaryT3(MeshBlockData<Real>* rc, IndexDomain domain, bool coarse)
                 [&](const int& k)
                 {
                     U(m_u.U3, k, jf, i) -= T3_avg;
-                    // Recover primitive GRMHD variables from our modified U
-                    Inverter::u_to_p<Inverter::Type::kastaun>(
-                        G, U, m_u, eos, k, jf, i, P, m_p, Loci::center, 25, 1e-14);
-                    // Floor them
-                    int fflag = Floors::apply_geo_floors(
-                        G, P, m_p, k, jf, i, floors, Loci::center);
-                    // Recalculate U on anything we floored
-                    if (fflag) p_to_u(G, P, m_p, eos, k, jf, i, U, m_u, Loci::center);
                 });
         });
 }

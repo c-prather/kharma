@@ -47,13 +47,13 @@ TaskStatus Packages::FixFlux(MeshData<Real>* md)
     auto kpackages = pmesh->packages.AllPackagesOfType<KHARMAPackage>();
     for (auto kpackage : kpackages) {
         if (kpackage.second->FixFlux != nullptr && kpackage.first != "ISMR") {
-            Flag("FixFlux_"+kpackage.first);
+            Flag("FixFlux_" + kpackage.first);
             kpackage.second->FixFlux(md);
             EndFlag();
         }
     }
     if (kpackages.count("ISMR")) {
-        KHARMAPackage *pkpackage = pmesh->packages.Get<KHARMAPackage>("ISMR");
+        KHARMAPackage* pkpackage = pmesh->packages.Get<KHARMAPackage>("ISMR");
         if (pkpackage->FixFlux != nullptr) {
             Flag("FixFlux_ISMR");
             pkpackage->FixFlux(md);
@@ -184,9 +184,18 @@ TaskStatus Packages::AddSource(
         }
     }
     for (auto kpackage : kpackages) {
-        if (kpackage.second->AddSource != nullptr && kpackage.first != "Boundaries") {
+        if (kpackage.second->AddSource != nullptr && kpackage.first != "Boundaries" &&
+            kpackage.first != "RadM1") {
             Flag("AddSource_" + kpackage.first);
             kpackage.second->AddSource(md, mdudt, domain);
+            EndFlag();
+        }
+    }
+    if (kpackages.count("RadM1")) {
+        KHARMAPackage* pkpackage = pmesh->packages.Get<KHARMAPackage>("RadM1");
+        if (pkpackage->AddSource != nullptr) {
+            Flag("AddSource_RadM1");
+            pkpackage->AddSource(md, mdudt, domain);
             EndFlag();
         }
     }

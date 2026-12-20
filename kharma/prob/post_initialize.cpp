@@ -51,9 +51,11 @@
 #include "kharma_driver.hpp"
 #include "reductions.hpp"
 #include "seed_B.hpp"
+#include "temperature.hpp"
 #include "types.hpp"
 
-void KHARMA::PostInitialize(ParameterInput* pin, Mesh* pmesh, bool is_restart)
+void KHARMA::PostInitialize(
+    ParameterInput* pin, ApplicationInput* papp, Mesh* pmesh, bool is_restart)
 {
     // This call:
     // 1. Initializes any magnetic fields, according to parameters set by the problem or
@@ -170,7 +172,7 @@ void KHARMA::PostInitialize(ParameterInput* pin, Mesh* pmesh, bool is_restart)
     if (pkgs.count("B_Cleanup") || pkgs.count("B_Cleanup")) {
         if (pin->GetOrAddBoolean("b_cleanup", "output_before_cleanup", false)) {
             auto tm = SimTime(0., 0., 0, 0, 0, 0, 0.);
-            auto pouts = std::make_unique<Outputs>(pmesh, pin, &tm);
+            auto pouts = std::make_unique<Outputs>(pmesh, pin, papp, &tm);
             pouts->MakeOutputs(pmesh, pin, &tm, SignalHandler::OutputSignal::now);
         }
 
@@ -182,7 +184,7 @@ void KHARMA::PostInitialize(ParameterInput* pin, Mesh* pmesh, bool is_restart)
 
         if (pin->GetOrAddBoolean("b_cleanup", "output_after_cleanup", false)) {
             auto tm = SimTime(0., 0., 0, 0, 0, 0, 0.);
-            auto pouts = std::make_unique<Outputs>(pmesh, pin, &tm);
+            auto pouts = std::make_unique<Outputs>(pmesh, pin, papp, &tm);
             pouts->MakeOutputs(pmesh, pin, &tm, SignalHandler::OutputSignal::now);
         }
     }
@@ -213,4 +215,10 @@ void KHARMA::PostInitialize(ParameterInput* pin, Mesh* pmesh, bool is_restart)
     KBoundaries::FreezeDirichlet(md);
     // This is the first sync if there is no B field
     KHARMADriver::SyncAllBounds(md);
+
+    // Seed the cached temperature (and its EOS guess) from the final initial state,
+    // on fresh starts and restarts alike
+    if (pkgs.count("Temperature")) {
+        Temperature::MeshUpdateTemperature(md.get());
+    }
 }

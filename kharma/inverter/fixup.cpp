@@ -56,6 +56,8 @@ TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
     // This may actually mean we require the 4 ghost zones Parthenon "wants" us to have,
     // if we need to use only fixed zones.
     auto pmb = rc->GetBlockPointer();
+    // Before the early returns, so it also runs with the backstop
+    if (pmb->packages.AllPackages().count("RadM1")) RadM1::FixRadiation(rc);
     // Bail if we're not enabled
     const bool fix_average =
         pmb->packages.Get("Inverter")->Param<bool>("fix_average_neighbors");
@@ -162,80 +164,6 @@ TaskStatus Inverter::FixUtoP(MeshBlockData<Real>* rc)
             }
         });
 
-    if (pmb->packages.AllPackages().count("RadM1")) {
-        PackIndexMap rad_prims_map;
-        auto Prad = rc->PackVariables(
-            std::vector<std::string>{"prims.u_rad", "prims.uvec_rad"}, rad_prims_map);
-        const VarMap m_prad(rad_prims_map, false);
-
-        GridScalar rinvflag = rc->Get("rinvflag").data;
-        GridScalar rimplflag = rc->Get("rimplflag").data;
-
-        const auto& rad_params = pmb->packages.Get("RadM1")->AllParams();
-        const Real erad_floor = rad_params.Get<Real>("u_rad_floor");
-        const GReal r_hor = G.coords.get_horizon();
-
-        pmb->par_for("fix_radiation", b.ks, b.ke, b.js, b.je, b.is, b.ie,
-            KOKKOS_LAMBDA (const int &k, const int &j, const int &i)
-            {
-                GReal Xembed[GR_DIM];
-                G.coord_embed(k, j, i, Loci::center, Xembed);
-                const bool inside_horizon = r_hor > 0.0 && Xembed[1] < r_hor;
-
-                const bool bad =
-                    !inside_horizon &&
-                    (failed(rinvflag(0, k, j, i)) ||
-                        rimplflag(0, k, j, i) ==
-                            static_cast<int>(RadM1::StatusImplicitStep::failure));
-                if (bad) {
-                    double wsum = 0.;
-                    double sum[4] = {0.};
-                    for (int n = -1; n <= 1; n++) {
-                        for (int m = -1; m <= 1; m++) {
-                            for (int l = -1; l <= 1; l++) {
-                                int ii = i + l, jj = j + m, kk = k + n;
-                                if (KDomain::inside(kk, jj, ii, b)) {
-                                    GReal Xembed_n[GR_DIM];
-                                    G.coord_embed(kk, jj, ii, Loci::center, Xembed_n);
-                                    const bool n_inside_horizon =
-                                        r_hor > 0.0 && Xembed_n[1] < r_hor;
-                                    const bool nbad =
-                                        n_inside_horizon ||
-                                        failed(rinvflag(0, kk, jj, ii)) ||
-                                        rimplflag(0, kk, jj, ii) ==
-                                            static_cast<int>(
-                                                RadM1::StatusImplicitStep::failure);
-                                    if (!nbad) {
-                                        double w =
-                                            1. / (m::abs(l) + m::abs(m) + m::abs(n) + 1);
-                                        wsum += w;
-                                        sum[0] += w * Prad(m_prad.UU_RAD, kk, jj, ii);
-                                        sum[1] += w * Prad(m_prad.U1_RAD, kk, jj, ii);
-                                        sum[2] += w * Prad(m_prad.U2_RAD, kk, jj, ii);
-                                        sum[3] += w * Prad(m_prad.U3_RAD, kk, jj, ii);
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (wsum < 1.e-10) {
-                        Prad(m_prad.UU_RAD, k, j, i) = erad_floor;
-                        Prad(m_prad.U1_RAD, k, j, i) = 0.;
-                        Prad(m_prad.U2_RAD, k, j, i) = 0.;
-                        Prad(m_prad.U3_RAD, k, j, i) = 0.;
-                    } else {
-                        Prad(m_prad.UU_RAD, k, j, i) = sum[0] / wsum;
-                        Prad(m_prad.U1_RAD, k, j, i) = sum[1] / wsum;
-                        Prad(m_prad.U2_RAD, k, j, i) = sum[2] / wsum;
-                        Prad(m_prad.U3_RAD, k, j, i) = sum[3] / wsum;
-                    }
-                }
-            });
-
-        RadM1::BlockPtoU(rc, IndexDomain::entire);
-    }
-
     EndFlag();
     return TaskStatus::complete;
 }
@@ -315,12 +243,15 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
                     U(m_u.RHO, k, j, i) / (m::sqrt(-G.gcon(Loci::center, j, i, 0, 0)) *
                                               G.gdet(Loci::center, j, i)));
                 const Real W = GRMHD::lorentz_calc(G, uvec, k, j, i, Loci::center);
+                Real lambda[2];
+                fill_eos_lambda(P, m_p, k, j, i, lambda);
 
                 // Calculate the total energy of the fluid at rest
                 const Real uvec0[NVEC] = {0.};
                 Real rho_ut = 0.;
                 Real Trest[GR_DIM] = {0.};
-                GRMHD::p_to_u_mhd(G, D, umin, uvec0, B_P, eos, k, j, i, rho_ut, Trest);
+                GRMHD::p_to_u_mhd(
+                    G, D, umin, uvec0, B_P, eos, lambda, k, j, i, rho_ut, Trest);
                 // If we're below the at-rest energy (within tolerance),
                 // just bump it to that and kill all kinetic energy
                 // Also use this if v=0.
@@ -341,7 +272,8 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
                     {
                         // Calculate tensor (we only need T0)
                         Real rho_ut, T[GR_DIM];
-                        GRMHD::p_to_u_mhd(G, D, u, uvec0, B_P, eos, k, j, i, rho_ut, T);
+                        GRMHD::p_to_u_mhd(
+                            G, D, u, uvec0, B_P, eos, lambda, k, j, i, rho_ut, T);
                         // Check that it matches
                         return (T[0] - U(m_u.UU, k, j, i)) / U(m_u.UU, k, j, i);
                     };
@@ -403,7 +335,7 @@ TaskStatus Inverter::Backstop(MeshBlockData<Real>* rc)
                         // Calculate tensor (we only need T0)
                         Real rho_ut, T[GR_DIM];
                         GRMHD::p_to_u_mhd(
-                            G, D * iW, umin, uv, B_P, eos, k, j, i, rho_ut, T);
+                            G, D * iW, umin, uv, B_P, eos, lambda, k, j, i, rho_ut, T);
                         // Check that it matches
                         return (T[0] - U(m_u.UU, k, j, i)) / U(m_u.UU, k, j, i);
                     };
