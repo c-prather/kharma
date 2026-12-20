@@ -169,23 +169,19 @@ TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> fla
         const int nvar = vars.GetDim(4);
         for (int i = 0; i < BOUNDARY_NFACES; i++) {
             BoundaryFace bface = (BoundaryFace)i;
-            if (!isISMRFace(cylindrical, bface))
-                continue;
-            if (!KBoundaries::IsPhysicalBoundary(pmb, bface))
-                continue;
+            if (!isISMRFace(cylindrical, bface)) continue;
+            if (!KBoundaries::IsPhysicalBoundary(pmb, bface)) continue;
             const bool binner = KBoundaries::BoundaryIsInner(bface);
 
             // indices
             IndexRange3 bCC = KDomain::GetRange(rc, IndexDomain::interior, CC);
             // last physical face
-            const int f_f = (binner)
-                                ? ((cylindrical) ? bCC.is : bCC.js)
-                                : ((cylindrical) ? bCC.ie + 1 : bCC.je + 1);
+            const int f_f = (binner) ? ((cylindrical) ? bCC.is : bCC.js)
+                                     : ((cylindrical) ? bCC.ie + 1 : bCC.je + 1);
             // start of the lowest level of derefinement
             const int f_ps = (binner) ? f_f + (nlevels - 1) : f_f - (nlevels - 1);
             // Range of face-direction indices to be de-refined
-            const IndexRange f_p = {
-                (binner) ? f_f : f_ps, (binner) ? f_ps : f_f};
+            const IndexRange f_p = {(binner) ? f_f : f_ps, (binner) ? f_ps : f_f};
 
             if (!cylindrical) {
                 // TODO the following could be done in 1 kernel w/nested parallelism
@@ -242,8 +238,8 @@ TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> fla
                         vars_avg(v, k, j, i) = avg;
                     });
                 // fluid variables write
-                pmb->par_for("DerefinePoles_write_fluid_cyl", 0, nvar - 1, bCC.ks,
-                    bCC.ke, bCC.js, bCC.je, f_p.s, f_p.e,
+                pmb->par_for("DerefinePoles_write_fluid_cyl", 0, nvar - 1, bCC.ks, bCC.ke,
+                    bCC.js, bCC.je, f_p.s, f_p.e,
                     KOKKOS_LAMBDA (const int &v, const int &k, const int &j, const int &i)
                     {
                         vars(v, k, j, i) = vars_avg(v, k, j, i);
@@ -258,17 +254,19 @@ TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> fla
 // Define our own MinMod again for prolongation
 KOKKOS_FORCEINLINE_FUNCTION
 Real GradMinMod(const Real fc, const Real fm, const Real fp, const Real dxm,
-                const Real dxp, Real &gxm, Real &gxp) {
-  gxm = (fc - fm) / dxm;
-  gxp = (fp - fc) / dxp;
-  return 0.5 * (SIGN(gxm) + SIGN(gxp)) * std::min(std::abs(gxm), std::abs(gxp));
+    const Real dxp, Real& gxm, Real& gxp)
+{
+    gxm = (fc - fm) / dxm;
+    gxp = (fp - fc) / dxp;
+    return 0.5 * (SIGN(gxm) + SIGN(gxp)) * std::min(std::abs(gxm), std::abs(gxp));
 }
 
 // We're probably less than 5 winds back, and a block is not >1/10 of int_max,
 // so we're cutting corners here
 KOKKOS_FORCEINLINE_FUNCTION
-int wrap(const int k, const int interior_len, const int ng) {
-    return ((k - ng + 10*interior_len) % interior_len) + ng;
+int wrap(const int k, const int interior_len, const int ng)
+{
+    return ((k - ng + 10 * interior_len) % interior_len) + ng;
 }
 
 namespace ISMR
@@ -290,13 +288,12 @@ namespace
  * Packs are always indexed in physical order; the per-direction accessors below
  * perform the (o, w, f) -> (k, j, i) mapping at compile time.
  */
-template <int FACE_DIR, int WRAP_DIR>
+template<int FACE_DIR, int WRAP_DIR>
 TaskStatus FixFluxBoundary(
     std::shared_ptr<MeshBlockData<Real>>& rc, bool binner, int nlevels)
 {
     constexpr int OTHER_DIR = 6 - FACE_DIR - WRAP_DIR;
-    static_assert(
-        (FACE_DIR == 2 && WRAP_DIR == 3) || (FACE_DIR == 1 && WRAP_DIR == 2),
+    static_assert((FACE_DIR == 2 && WRAP_DIR == 3) || (FACE_DIR == 1 && WRAP_DIR == 2),
         "Unknown ISMR face/wrap pairing");
 
     auto pmb = rc->GetBlockPointer();
@@ -304,16 +301,14 @@ TaskStatus FixFluxBoundary(
     // indices
     IndexRange3 bCC = KDomain::GetRange(rc, IndexDomain::interior, CC);
     // last physical face
-    const int f_f = (binner)
-                        ? ((FACE_DIR == 2) ? bCC.js : bCC.is)
-                        : ((FACE_DIR == 2) ? bCC.je + 1 : bCC.ie + 1);
+    const int f_f = (binner) ? ((FACE_DIR == 2) ? bCC.js : bCC.is)
+                             : ((FACE_DIR == 2) ? bCC.je + 1 : bCC.ie + 1);
     // start of the lowest level of derefinement
     const int f_ps = (binner) ? f_f + nlevels : f_f - nlevels;
     // Range of *faces* to be calculated
     const IndexRange f_p = IndexRange{(binner) ? f_f : f_ps, (binner) ? f_ps : f_f};
     // Length of the interior in the wrapping direction
-    const int wrap_len =
-        (WRAP_DIR == 3) ? (bCC.ke - bCC.ks + 1) : (bCC.je - bCC.js + 1);
+    const int wrap_len = (WRAP_DIR == 3) ? (bCC.ke - bCC.ks + 1) : (bCC.je - bCC.js + 1);
     const int ng = Globals::nghost;
 
     const Loci loc_face = loc_of(FACE_DIR);
@@ -325,10 +320,11 @@ TaskStatus FixFluxBoundary(
     // WithFluxes metadata, and including it inflates nvar beyond the number of
     // components in the Flux.Pl/Ul/... temporaries (OOB writes, stack-array
     // overflow in kernel 2 -- a source of the historical spherical instabilities).
-    auto &F = rc->PackVariablesAndFluxes(
-        {Metadata::WithFluxes, Metadata::Cell}, cons_map);
+    auto& F =
+        rc->PackVariablesAndFluxes({Metadata::WithFluxes, Metadata::Cell}, cons_map);
     // Going to need the primitive vars
-    std::vector<MetadataFlag> prims_flags = {Metadata::GetUserFlag("Primitive"), Metadata::Cell};
+    std::vector<MetadataFlag> prims_flags = {
+        Metadata::GetUserFlag("Primitive"), Metadata::Cell};
     const auto& P_all = rc->PackVariables(prims_flags, prims_map);
     const VarMap m_u(cons_map, true), m_p(prims_map, false);
 
@@ -341,8 +337,8 @@ TaskStatus FixFluxBoundary(
     const auto& Fl_all = rc->PackVariables(std::vector<std::string>{"Flux.Fl"});
     const auto& Fr_all = rc->PackVariables(std::vector<std::string>{"Flux.Fr"});
     // I assume we should update cmax/cmin. Else we should use the old ones, so
-    const auto& cmax  = rc->PackVariables(std::vector<std::string>{"Flux.cmax"});
-    const auto& cmin  = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
+    const auto& cmax = rc->PackVariables(std::vector<std::string>{"Flux.cmax"});
+    const auto& cmin = rc->PackVariables(std::vector<std::string>{"Flux.cmin"});
 
     const EMHD::EMHD_parameters& emhd_params = EMHD::GetEMHDParameters(pmb->packages);
     const auto& eos_params = pmb->packages.Get("eos")->AllParams();
@@ -373,14 +369,15 @@ TaskStatus FixFluxBoundary(
 
     // Kernel 1: wrap-direction ("phi"/azimuth) fluxes across coarse-group boundaries.
     // Cells corresponding to our range of faces end one index earlier!
-    auto kernel1 = KOKKOS_LAMBDA(const int &k, const int &j, const int &i) {
+    auto kernel1 = KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+    {
         const int w = (WRAP_DIR == 3) ? k : j;
         const int f = (FACE_DIR == 2) ? j : i;
         const int o = (OTHER_DIR == 3) ? k : i;
 
         // Inner cells must match their *outside* fluxes
-        const int our_cell_len = m::min(
-            (int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
+        const int our_cell_len =
+            m::min((int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
 
         // we always run over the interior only, so this is valid
         // TODO reorganize for less for loops
@@ -392,59 +389,69 @@ TaskStatus FixFluxBoundary(
             // Reconstruction for the wrap direction
             const int w_right = wrap(w + our_cell_len, wrap_len, ng);
             const int w_left = wrap(w - our_cell_len, wrap_len, ng);
-            const int w_left2 = wrap(w - 2*our_cell_len, wrap_len, ng);
-            auto P = [&](int ip, int ww) -> Real& {
-                if constexpr (WRAP_DIR == 3) return P_all(ip, ww, f, o);
-                else return P_all(ip, o, ww, f);
+            const int w_left2 = wrap(w - 2 * our_cell_len, wrap_len, ng);
+            auto P = [&](int ip, int ww) -> Real&
+            {
+                if (WRAP_DIR == 3)
+                    return P_all(ip, ww, f, o);
+                else
+                    return P_all(ip, o, ww, f);
             };
-            auto Tmp = [&](auto& pack, int ip, int ww) -> Real& {
-                if constexpr (WRAP_DIR == 3) return pack(ip, ww, f, o);
-                else return pack(ip, o, ww, f);
+            auto Tmp = [&](auto& pack, int ip, int ww) -> Real&
+            {
+                if (WRAP_DIR == 3)
+                    return pack(ip, ww, f, o);
+                else
+                    return pack(ip, o, ww, f);
             };
             Real tmp;
             PLOOP {
-                KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                    0., P(ip, w_left2), P(ip, w_left), P(ip, w), 0.,
-                    tmp, Tmp(Pl_all, ip, w));
-                KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                    0., P(ip, w_left), P(ip, w), P(ip, w_right), 0.,
-                    Tmp(Pr_all, ip, w), tmp);
+                KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                    P(ip, w_left2), P(ip, w_left), P(ip, w), 0., tmp, Tmp(Pl_all, ip, w));
+                KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                    P(ip, w_left), P(ip, w), P(ip, w_right), 0., Tmp(Pr_all, ip, w), tmp);
             }
 
             // Left
             GRMHD::calc_4vecs(G, Pl_all, m_p, k, j, i, loc_wrap, Dtmp);
-            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ul_all, m_u, loc_wrap);
-            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fl_all, m_u, loc_wrap);
+            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ul_all,
+                m_u, loc_wrap);
+            Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir,
+                Fl_all, m_u, loc_wrap);
             // Magnetosonic speeds
-            Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_wrap, dir, cmaxL, cminL);
+            Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_wrap, dir,
+                cmaxL, cminL);
             // Record speeds
-            cmax(dir-1, k, j, i) = m::max(0., cmaxL);
-            cmin(dir-1, k, j, i) = m::min(0., cminL);
+            cmax(dir - 1, k, j, i) = m::max(0., cmaxL);
+            cmin(dir - 1, k, j, i) = m::min(0., cminL);
 
             // Right
             GRMHD::calc_4vecs(G, Pr_all, m_p, k, j, i, loc_wrap, Dtmp);
-            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ur_all, m_u, loc_wrap);
-            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir, Fr_all, m_u, loc_wrap);
+            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ur_all,
+                m_u, loc_wrap);
+            Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, dir,
+                Fr_all, m_u, loc_wrap);
             // Magnetosonic speeds
-            Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_wrap, dir, cmaxR, cminR);
+            Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_wrap, dir,
+                cmaxR, cminR);
 
             // Reset cmax/cmin based on our flux
-            cmax(dir-1, k, j, i) =  m::max(cmax(dir-1, k, j, i), cmaxR);
-            cmin(dir-1, k, j, i) = -m::min(cmin(dir-1, k, j, i), cminR);
+            cmax(dir - 1, k, j, i) = m::max(cmax(dir - 1, k, j, i), cmaxR);
+            cmin(dir - 1, k, j, i) = -m::min(cmin(dir - 1, k, j, i), cminR);
 
             // Use LLF flux
-            PLOOP F.flux(WRAP_DIR, ip, k, j, i) =
-                    Flux::llf(Fl_all(ip, k, j, i), Fr_all(ip, k, j, i),
-                                cmax(dir-1, k, j, i), cmin(dir-1, k, j, i),
-                                Ul_all(ip, k, j, i), Ur_all(ip, k, j, i));
+            PLOOP
+                F.flux(WRAP_DIR, ip, k, j, i) = Flux::llf(Fl_all(ip, k, j, i),
+                    Fr_all(ip, k, j, i), cmax(dir - 1, k, j, i), cmin(dir - 1, k, j, i),
+                    Ul_all(ip, k, j, i), Ur_all(ip, k, j, i));
         }
     };
-    if constexpr (FACE_DIR == 2) {
-        pmb->par_for("ISMR_fluxes_big3", bCC.ks, bCC.ke + 1, f_p.s, f_p.e - 1,
-            bCC.is, bCC.ie, kernel1);
+    if (FACE_DIR == 2) {
+        pmb->par_for("ISMR_fluxes_big3", bCC.ks, bCC.ke + 1, f_p.s, f_p.e - 1, bCC.is,
+            bCC.ie, kernel1);
     } else {
-        pmb->par_for("ISMR_fluxes_big3", bCC.ks, bCC.ke, bCC.js, bCC.je + 1,
-            f_p.s, f_p.e - 1, kernel1);
+        pmb->par_for("ISMR_fluxes_big3", bCC.ks, bCC.ke, bCC.js, bCC.je + 1, f_p.s,
+            f_p.e - 1, kernel1);
     }
 
     // Clear the flux temporaries.  Note the +1 extensions are only needed (and
@@ -455,27 +462,28 @@ TaskStatus FixFluxBoundary(
     const int cl_k = (WRAP_DIR == 3) ? bCC.ke + 1 : bCC.ke;
     const int cl_j = (WRAP_DIR == 2 || FACE_DIR == 2) ? bCC.je + 1 : bCC.je;
     const int cl_i = (FACE_DIR == 1) ? bCC.ie + 1 : bCC.ie;
-    pmb->par_for("ISMR_clearP", 0, nvar-1, bCC.ks, cl_k, bCC.js, cl_j, bCC.is, cl_i,
-        KOKKOS_LAMBDA (const int &v, const int &k, const int &j, const int &i) {
+    pmb->par_for("ISMR_clearP", 0, nvar - 1, bCC.ks, cl_k, bCC.js, cl_j, bCC.is, cl_i,
+        KOKKOS_LAMBDA (const int &v, const int &k, const int &j, const int &i)
+        {
             Pl_all(v, k, j, i) = 0.;
             Pr_all(v, k, j, i) = 0.;
             Ul_all(v, k, j, i) = 0.;
             Ur_all(v, k, j, i) = 0.;
             Fl_all(v, k, j, i) = 0.;
             Fr_all(v, k, j, i) = 0.;
-        }
-    );
+        });
 
     // Kernel 2: face-direction fluxes between band rows.
     // Iterate over faces to replace: from polar face (in case of excision) to outer face
     // of the last refinement row
-    auto kernel2 = KOKKOS_LAMBDA(const int &k, const int &j, const int &i) {
+    auto kernel2 = KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
+    {
         const int w = (WRAP_DIR == 3) ? k : j;
         const int f = (FACE_DIR == 2) ? j : i;
         const int o = (OTHER_DIR == 3) ? k : i;
 
-        const int our_cell_len = m::min(
-            (int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 1), wrap_len);
+        const int our_cell_len =
+            m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 1), wrap_len);
 
         // For each cell and its face on the larger/inner side,
         // stopping at the last large cell...
@@ -484,67 +492,80 @@ TaskStatus FixFluxBoundary(
 
             // These are *cells*.  Correct for sides of the face
             const int f_coarse = (binner) ? f - 2 : f + 1;
-            const int f_cell   = (binner) ? f - 1 : f;
-            const int f_fine   = (binner) ? f     : f - 1;
-            const int f_fine2  = (binner) ? f + 1 : f - 2;
+            const int f_cell = (binner) ? f - 1 : f;
+            const int f_fine = (binner) ? f : f - 1;
+            const int f_fine2 = (binner) ? f + 1 : f - 2;
 
             // RECONSTRUCT FOR LARGE/OUTWARD FLUX
             // Prolongate the row inside us w/minmod
             // TODO does this do anything right in ghosts?
             // IN == COARSE, TOWARD POLE
             // OUT == FINE, TOWARD DOMAIN
-            const int coarse_cell_len = m::min(
-                (int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 2), wrap_len);
-            // ALLOW these lengths to be 0, which will result in averaging zones with themselves
-            // All loops are taken over max(len, 1) to avoid infinite loops
-            const int fine_cell_len = m::min(
-                (int)m::pow(2, (binner) ? f_ps - f : f - f_ps), wrap_len);
-            const int fine2_cell_len = m::min(
-                (int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) - 1), wrap_len);
+            const int coarse_cell_len =
+                m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 2), wrap_len);
+            // ALLOW these lengths to be 0, which will result in averaging zones with
+            // themselves All loops are taken over max(len, 1) to avoid infinite loops
+            const int fine_cell_len =
+                m::min((int)m::pow(2, (binner) ? f_ps - f : f - f_ps), wrap_len);
+            const int fine2_cell_len =
+                m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) - 1), wrap_len);
 
-            auto P = [&](int ip, int ww, int ff) -> Real& {
-                if constexpr (WRAP_DIR == 3) return P_all(ip, ww, ff, o);
-                else return P_all(ip, o, ww, ff);
+            auto P = [&](int ip, int ww, int ff) -> Real&
+            {
+                if (WRAP_DIR == 3)
+                    return P_all(ip, ww, ff, o);
+                else
+                    return P_all(ip, o, ww, ff);
             };
 
             // RECONSTRUCT LARGE
             PLOOP {
                 Real gx3m_coarse, gx3p_coarse;
-                Real gx3c_coarse =
-                    GradMinMod(P(ip, w, f_coarse), P(ip, wrap(w - coarse_cell_len, wrap_len, ng), f_coarse),
-                                                    P(ip, wrap(w + coarse_cell_len, wrap_len, ng), f_coarse),
-                                                    coarse_cell_len * G.Dxc<WRAP_DIR>(),
-                                                    coarse_cell_len * G.Dxc<WRAP_DIR>(), gx3m_coarse, gx3p_coarse);
-                if constexpr (1) { // If we're using minmod...
+                Real gx3c_coarse = GradMinMod(P(ip, w, f_coarse),
+                    P(ip, wrap(w - coarse_cell_len, wrap_len, ng), f_coarse),
+                    P(ip, wrap(w + coarse_cell_len, wrap_len, ng), f_coarse),
+                    coarse_cell_len * G.Dxc<WRAP_DIR>(),
+                    coarse_cell_len * G.Dxc<WRAP_DIR>(), gx3m_coarse, gx3p_coarse);
+                if (1) { // If we're using minmod...
                     gx3m_coarse = gx3c_coarse;
                     gx3p_coarse = gx3c_coarse;
                 }
 
                 // Interpolate to left or right half-cell center of large cell,
                 // half our length regardless of coarseness
-                Real p_coarse = ((w-ng) % coarse_cell_len == 0) ?
-                            P(ip, w, f_coarse) - gx3m_coarse * our_cell_len/2.0 * G.Dxc<WRAP_DIR>() :
-                            P(ip, w, f_coarse) + gx3p_coarse * our_cell_len/2.0 * G.Dxc<WRAP_DIR>();
+                Real p_coarse = ((w - ng) % coarse_cell_len == 0)
+                                    ? P(ip, w, f_coarse) - gx3m_coarse * our_cell_len /
+                                                               2.0 * G.Dxc<WRAP_DIR>()
+                                    : P(ip, w, f_coarse) + gx3p_coarse * our_cell_len /
+                                                               2.0 * G.Dxc<WRAP_DIR>();
 
                 // Restrict the row outside us
-                Real p_fine = 0.5 * (P(ip, w, f_fine) +
-                                    P(ip, wrap(w + fine_cell_len, wrap_len, ng), f_fine));
+                Real p_fine =
+                    0.5 * (P(ip, w, f_fine) +
+                              P(ip, wrap(w + fine_cell_len, wrap_len, ng), f_fine));
 
                 // Double-restrict the row two outside us
-                // Phrased like this to fall back to single-restriction if fine2_cell_len == 0
-                Real p_fine2 = 0.25 * (P(ip, w, f_fine2)
-                                    + P(ip, wrap(w + fine2_cell_len, wrap_len, ng), f_fine2)
-                                    + P(ip, wrap(w + fine_cell_len, wrap_len, ng), f_fine2)
-                                    + P(ip, wrap(w + fine_cell_len + fine2_cell_len, wrap_len, ng), f_fine2));
+                // Phrased like this to fall back to single-restriction if fine2_cell_len
+                // == 0
+                Real p_fine2 =
+                    0.25 *
+                    (P(ip, w, f_fine2) +
+                        P(ip, wrap(w + fine2_cell_len, wrap_len, ng), f_fine2) +
+                        P(ip, wrap(w + fine_cell_len, wrap_len, ng), f_fine2) +
+                        P(ip, wrap(w + fine_cell_len + fine2_cell_len, wrap_len, ng),
+                            f_fine2));
 
                 Real tmp;
                 // Reconstruct at the *face*, f
-                // Rightward reconstructed flux (vs zone center) is on the left side of the zone *face*,
-                // so we swap the sense of right & left here when assigning to the face-centered fluxes
-                // Pl, Pr
-                auto Tmp = [&](auto& pack, int ip) -> Real& {
-                    if constexpr (WRAP_DIR == 3) return pack(ip, w, f, o);
-                    else return pack(ip, o, w, f);
+                // Rightward reconstructed flux (vs zone center) is on the left side of
+                // the zone *face*, so we swap the sense of right & left here when
+                // assigning to the face-centered fluxes Pl, Pr
+                auto Tmp = [&](auto& pack, int ip) -> Real&
+                {
+                    if (WRAP_DIR == 3)
+                        return pack(ip, w, f, o);
+                    else
+                        return pack(ip, o, w, f);
                 };
                 if (binner) {
                     // Inner edge: outward is right
@@ -564,104 +585,133 @@ TaskStatus FixFluxBoundary(
             // FLUX LARGE
             // Find the Riemann-solved and corrected flux through face f
             FourVectors Dtmp;
-            Real large_flux[10]; // TODO resize or set max variables that will actually exist
+            Real large_flux[10]; // TODO resize or set max variables that will actually
+                                 // exist
             Real right_small_flux[10];
             Real left_small_flux[10];
             {
                 // -> calculate the outward flux (LR, Riemann solve)
                 // Left
                 GRMHD::calc_4vecs(G, Pl_all, m_p, k, j, i, loc_face, Dtmp);
-                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ul_all, m_u, loc_face);
-                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, FACE_DIR, Fl_all, m_u, loc_face);
+                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0,
+                    Ul_all, m_u, loc_face);
+                Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, k, j, i,
+                    FACE_DIR, Fl_all, m_u, loc_face);
                 // Magnetosonic speeds
                 Real cmaxL, cminL;
-                Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_face, FACE_DIR, cmaxL, cminL);
+                Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_face,
+                    FACE_DIR, cmaxL, cminL);
                 // Record speeds
-                cmax(FACE_DIR-1, k, j, i) = m::max(0., cmaxL);
-                cmin(FACE_DIR-1, k, j, i) = m::min(0., cminL);
+                cmax(FACE_DIR - 1, k, j, i) = m::max(0., cmaxL);
+                cmin(FACE_DIR - 1, k, j, i) = m::min(0., cminL);
 
                 // Right
                 GRMHD::calc_4vecs(G, Pr_all, m_p, k, j, i, loc_face, Dtmp);
-                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0, Ur_all, m_u, loc_face);
-                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, FACE_DIR, Fr_all, m_u, loc_face);
+                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i, 0,
+                    Ur_all, m_u, loc_face);
+                Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, k, j, i,
+                    FACE_DIR, Fr_all, m_u, loc_face);
                 // Magnetosonic speeds
                 Real cmaxR, cminR;
-                Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_face, FACE_DIR, cmaxR, cminR);
+                Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, k, j, i, loc_face,
+                    FACE_DIR, cmaxR, cminR);
 
                 // Reset cmax/cmin based on our flux
-                cmax(FACE_DIR-1, k, j, i) =  m::max(cmax(FACE_DIR-1, k, j, i), cmaxR);
-                cmin(FACE_DIR-1, k, j, i) = -m::min(cmin(FACE_DIR-1, k, j, i), cminR);
+                cmax(FACE_DIR - 1, k, j, i) = m::max(cmax(FACE_DIR - 1, k, j, i), cmaxR);
+                cmin(FACE_DIR - 1, k, j, i) = -m::min(cmin(FACE_DIR - 1, k, j, i), cminR);
 
                 // Use LLF flux
                 PLOOP {
                     large_flux[ip] = Flux::llf(Fl_all(ip, k, j, i), Fr_all(ip, k, j, i),
-                                                cmax(FACE_DIR-1, k, j, i), cmin(FACE_DIR-1, k, j, i),
-                                                Ul_all(ip, k, j, i), Ur_all(ip, k, j, i));
+                        cmax(FACE_DIR - 1, k, j, i), cmin(FACE_DIR - 1, k, j, i),
+                        Ul_all(ip, k, j, i), Ur_all(ip, k, j, i));
                 }
             }
 
             // RECONSTRUCT SMALL
             PLOOP {
                 // RECONSTRUCT FOR SMALL/INWARD FLUXES (2, one in from each outer cell)
-                for (int comp_w = w; comp_w < w + our_cell_len; comp_w += m::max(fine_cell_len, 1)) {
+                for (int comp_w = w; comp_w < w + our_cell_len;
+                    comp_w += m::max(fine_cell_len, 1)) {
                     Real gx3m_coarse, gx3p_coarse;
-                    Real gx3c_coarse =
-                        GradMinMod(P(ip, w, f_coarse), P(ip, wrap(w - coarse_cell_len, wrap_len, ng), f_coarse),
-                                                        P(ip, wrap(w + coarse_cell_len, wrap_len, ng), f_coarse),
-                                                        coarse_cell_len * G.Dxc<WRAP_DIR>(),
-                                                        coarse_cell_len * G.Dxc<WRAP_DIR>(), gx3m_coarse, gx3p_coarse);
-                    if constexpr (1) { // If we're using minmod...
+                    Real gx3c_coarse = GradMinMod(P(ip, w, f_coarse),
+                        P(ip, wrap(w - coarse_cell_len, wrap_len, ng), f_coarse),
+                        P(ip, wrap(w + coarse_cell_len, wrap_len, ng), f_coarse),
+                        coarse_cell_len * G.Dxc<WRAP_DIR>(),
+                        coarse_cell_len * G.Dxc<WRAP_DIR>(), gx3m_coarse, gx3p_coarse);
+                    if (1) { // If we're using minmod...
                         gx3m_coarse = gx3c_coarse;
                         gx3p_coarse = gx3c_coarse;
                     }
 
                     // Interpolate to the correct *quarter-cell* center of large cell,
                     // using the slope we already computed
-                    Real p_coarse = ((comp_w-ng) % coarse_cell_len == 0) ?
-                                (((comp_w-ng) % our_cell_len == 0) ?
-                                    P(ip, comp_w, f_coarse) - gx3m_coarse * 3*fine_cell_len/2.0 * G.Dxc<WRAP_DIR>() :
-                                    P(ip, comp_w, f_coarse) - gx3m_coarse * fine_cell_len/2.0 * G.Dxc<WRAP_DIR>()) :
-                                (((comp_w-ng) % our_cell_len == 0) ?
-                                    P(ip, comp_w, f_coarse) + gx3p_coarse * fine_cell_len/2.0 * G.Dxc<WRAP_DIR>() :
-                                    P(ip, comp_w, f_coarse) + gx3p_coarse * 3*fine_cell_len/2.0 * G.Dxc<WRAP_DIR>());
+                    Real p_coarse = ((comp_w - ng) % coarse_cell_len == 0)
+                                        ? (((comp_w - ng) % our_cell_len == 0)
+                                                  ? P(ip, comp_w, f_coarse) -
+                                                        gx3m_coarse * 3 * fine_cell_len /
+                                                            2.0 * G.Dxc<WRAP_DIR>()
+                                                  : P(ip, comp_w, f_coarse) -
+                                                        gx3m_coarse * fine_cell_len /
+                                                            2.0 * G.Dxc<WRAP_DIR>())
+                                        : (((comp_w - ng) % our_cell_len == 0)
+                                                  ? P(ip, comp_w, f_coarse) +
+                                                        gx3p_coarse * fine_cell_len /
+                                                            2.0 * G.Dxc<WRAP_DIR>()
+                                                  : P(ip, comp_w, f_coarse) +
+                                                        gx3p_coarse * 3 * fine_cell_len /
+                                                            2.0 * G.Dxc<WRAP_DIR>());
 
                     // Prolongate ourselves
                     Real gx3m, gx3p;
-                    Real gx3c =
-                        GradMinMod(P(ip, comp_w, f_cell), P(ip, wrap(comp_w - our_cell_len, wrap_len, ng), f_cell),
-                                                        P(ip, wrap(comp_w + our_cell_len, wrap_len, ng), f_cell),
-                                                        our_cell_len * G.Dxc<WRAP_DIR>(),
-                                                        our_cell_len * G.Dxc<WRAP_DIR>(), gx3m, gx3p);
-                    if constexpr (1) {
+                    Real gx3c = GradMinMod(P(ip, comp_w, f_cell),
+                        P(ip, wrap(comp_w - our_cell_len, wrap_len, ng), f_cell),
+                        P(ip, wrap(comp_w + our_cell_len, wrap_len, ng), f_cell),
+                        our_cell_len * G.Dxc<WRAP_DIR>(),
+                        our_cell_len * G.Dxc<WRAP_DIR>(), gx3m, gx3p);
+                    if (1) {
                         gx3m = gx3c;
                         gx3p = gx3c;
                     }
-                    Real p_ours = ((comp_w - ng) % our_cell_len == 0) ?
-                                P(ip, comp_w, f_cell) - gx3m * fine_cell_len/2.0 * G.Dxc<WRAP_DIR>() :
-                                P(ip, comp_w, f_cell) + gx3p * fine_cell_len/2.0 * G.Dxc<WRAP_DIR>();
+                    Real p_ours = ((comp_w - ng) % our_cell_len == 0)
+                                      ? P(ip, comp_w, f_cell) -
+                                            gx3m * fine_cell_len / 2.0 * G.Dxc<WRAP_DIR>()
+                                      : P(ip, comp_w, f_cell) + gx3p * fine_cell_len /
+                                                                    2.0 *
+                                                                    G.Dxc<WRAP_DIR>();
 
                     // Leave the next row alone
 
                     // But restrict the following row
-                    Real p_fine2 = 0.5 * (P(ip, comp_w, f_fine2) + P(ip, wrap(comp_w + fine2_cell_len, wrap_len, ng), f_fine2));
+                    Real p_fine2 =
+                        0.5 *
+                        (P(ip, comp_w, f_fine2) +
+                            P(ip, wrap(comp_w + fine2_cell_len, wrap_len, ng), f_fine2));
 
                     Real tmp;
-                    auto TmpC = [&](auto& pack, int ip2, int ww) -> Real& {
-                        if constexpr (WRAP_DIR == 3) return pack(ip2, ww, f, o);
-                        else return pack(ip2, o, ww, f);
+                    auto TmpC = [&](auto& pack, int ip2, int ww) -> Real&
+                    {
+                        if (WRAP_DIR == 3)
+                            return pack(ip2, ww, f, o);
+                        else
+                            return pack(ip2, o, ww, f);
                     };
                     if (binner) {
                         // Inner edge: outward is right
-                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                            0., p_coarse, P(ip, comp_w, f_cell), P(ip, comp_w, f_fine), 0., tmp, TmpC(Pl_all, ip, comp_w));
-                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                            0., P(ip, comp_w, f_cell), P(ip, comp_w, f_fine), p_fine2, 0., TmpC(Pr_all, ip, comp_w), tmp);
+                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                            p_coarse, P(ip, comp_w, f_cell), P(ip, comp_w, f_fine), 0.,
+                            tmp, TmpC(Pl_all, ip, comp_w));
+                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                            P(ip, comp_w, f_cell), P(ip, comp_w, f_fine), p_fine2, 0.,
+                            TmpC(Pr_all, ip, comp_w), tmp);
                     } else {
                         // Outer edge: outward is left
-                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                            0., p_fine2, P(ip, comp_w, f_fine), P(ip, comp_w, f_cell), 0., tmp, TmpC(Pl_all, ip, comp_w));
-                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(
-                            0., P(ip, comp_w, f_fine), P(ip, comp_w, f_cell), p_coarse, 0., TmpC(Pr_all, ip, comp_w), tmp);
+                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                            p_fine2, P(ip, comp_w, f_fine), P(ip, comp_w, f_cell), 0.,
+                            tmp, TmpC(Pl_all, ip, comp_w));
+                        KReconstruction::reconstruct<KReconstruction::Type::linear_mc>(0.,
+                            P(ip, comp_w, f_fine), P(ip, comp_w, f_cell), p_coarse, 0.,
+                            TmpC(Pr_all, ip, comp_w), tmp);
                     }
                 }
             }
@@ -669,43 +719,54 @@ TaskStatus FixFluxBoundary(
             // FLUX SMALL
             {
                 // -> calculate the inward fluxes
-                for (int comp_w = w; comp_w < w + our_cell_len; comp_w += m::max(fine_cell_len, 1)) {
+                for (int comp_w = w; comp_w < w + our_cell_len;
+                    comp_w += m::max(fine_cell_len, 1)) {
                     const int kc = (WRAP_DIR == 3) ? comp_w : k;
                     const int jc = (WRAP_DIR == 3) ? j : comp_w;
                     const int ic = i;
                     // Left
                     GRMHD::calc_4vecs(G, Pl_all, m_p, kc, jc, ic, loc_face, Dtmp);
-                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic, 0, Ul_all, m_u, loc_face);
-                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic, FACE_DIR, Fl_all, m_u, loc_face);
+                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic,
+                        0, Ul_all, m_u, loc_face);
+                    Flux::prim_to_flux(G, Pl_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic,
+                        FACE_DIR, Fl_all, m_u, loc_face);
                     // Magnetosonic speeds
                     Real cmaxL, cminL;
-                    Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, kc, jc, ic, loc_face, FACE_DIR, cmaxL, cminL);
+                    Flux::vchar(G, Pl_all, m_p, Dtmp, eos, emhd_params, kc, jc, ic,
+                        loc_face, FACE_DIR, cmaxL, cminL);
                     // Record speeds
-                    cmax(FACE_DIR-1, kc, jc, ic) = m::max(0., cmaxL);
-                    cmin(FACE_DIR-1, kc, jc, ic) = m::min(0., cminL);
+                    cmax(FACE_DIR - 1, kc, jc, ic) = m::max(0., cmaxL);
+                    cmin(FACE_DIR - 1, kc, jc, ic) = m::min(0., cminL);
 
                     // Right
                     GRMHD::calc_4vecs(G, Pr_all, m_p, kc, jc, ic, loc_face, Dtmp);
-                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic, 0, Ur_all, m_u, loc_face);
-                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic, FACE_DIR, Fr_all, m_u, loc_face);
+                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic,
+                        0, Ur_all, m_u, loc_face);
+                    Flux::prim_to_flux(G, Pr_all, m_p, Dtmp, emhd_params, eos, kc, jc, ic,
+                        FACE_DIR, Fr_all, m_u, loc_face);
                     // Magnetosonic speeds
                     Real cmaxR, cminR;
-                    Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, kc, jc, ic, loc_face, FACE_DIR, cmaxR, cminR);
+                    Flux::vchar(G, Pr_all, m_p, Dtmp, eos, emhd_params, kc, jc, ic,
+                        loc_face, FACE_DIR, cmaxR, cminR);
 
                     // Reset cmax/cmin based on our flux
-                    cmax(FACE_DIR-1, kc, jc, ic) =  m::max(cmax(FACE_DIR-1, kc, jc, ic), cmaxR);
-                    cmin(FACE_DIR-1, kc, jc, ic) = -m::min(cmin(FACE_DIR-1, kc, jc, ic), cminR);
+                    cmax(FACE_DIR - 1, kc, jc, ic) =
+                        m::max(cmax(FACE_DIR - 1, kc, jc, ic), cmaxR);
+                    cmin(FACE_DIR - 1, kc, jc, ic) =
+                        -m::min(cmin(FACE_DIR - 1, kc, jc, ic), cminR);
 
                     // Use LLF flux
                     PLOOP {
                         if ((comp_w - ng) % our_cell_len == 0) {
-                            left_small_flux[ip] = Flux::llf(Fl_all(ip, kc, jc, ic), Fr_all(ip, kc, jc, ic),
-                                                        cmax(FACE_DIR-1, kc, jc, ic), cmin(FACE_DIR-1, kc, jc, ic),
-                                                        Ul_all(ip, kc, jc, ic), Ur_all(ip, kc, jc, ic));
+                            left_small_flux[ip] = Flux::llf(Fl_all(ip, kc, jc, ic),
+                                Fr_all(ip, kc, jc, ic), cmax(FACE_DIR - 1, kc, jc, ic),
+                                cmin(FACE_DIR - 1, kc, jc, ic), Ul_all(ip, kc, jc, ic),
+                                Ur_all(ip, kc, jc, ic));
                         } else {
-                            right_small_flux[ip] = Flux::llf(Fl_all(ip, kc, jc, ic), Fr_all(ip, kc, jc, ic),
-                                                        cmax(FACE_DIR-1, kc, jc, ic), cmin(FACE_DIR-1, kc, jc, ic),
-                                                        Ul_all(ip, kc, jc, ic), Ur_all(ip, kc, jc, ic));
+                            right_small_flux[ip] = Flux::llf(Fl_all(ip, kc, jc, ic),
+                                Fr_all(ip, kc, jc, ic), cmax(FACE_DIR - 1, kc, jc, ic),
+                                cmin(FACE_DIR - 1, kc, jc, ic), Ul_all(ip, kc, jc, ic),
+                                Ur_all(ip, kc, jc, ic));
                         }
                     }
                 }
@@ -716,53 +777,68 @@ TaskStatus FixFluxBoundary(
                 PLOOP {
                     // No flux through the polar/axis face itself
                     for (int comp_w = w; comp_w < w + our_cell_len; comp_w++) {
-                        if constexpr (WRAP_DIR == 3) F.flux(FACE_DIR, ip, comp_w, f, o) = 0.0;
-                        else F.flux(FACE_DIR, ip, o, comp_w, f) = 0.0;
+                        if (WRAP_DIR == 3)
+                            F.flux(FACE_DIR, ip, comp_w, f, o) = 0.0;
+                        else
+                            F.flux(FACE_DIR, ip, o, comp_w, f) = 0.0;
                     }
                 }
             } else {
                 PLOOP {
-                    // Flux-correct and split the single resultant flux equally down to the fine zones
+                    // Flux-correct and split the single resultant flux equally down to
+                    // the fine zones
                     for (int comp_w = w; comp_w < w + our_cell_len; comp_w++) {
-                        if constexpr (WRAP_DIR == 3)
-                            F.flux(FACE_DIR, ip, comp_w, f, o) = 0.5*(large_flux[ip] + 0.5*right_small_flux[ip] + 0.5*left_small_flux[ip]);
+                        if (WRAP_DIR == 3)
+                            F.flux(FACE_DIR, ip, comp_w, f, o) =
+                                0.5 * (large_flux[ip] + 0.5 * right_small_flux[ip] +
+                                          0.5 * left_small_flux[ip]);
                         else
-                            F.flux(FACE_DIR, ip, o, comp_w, f) = 0.5*(large_flux[ip] + 0.5*right_small_flux[ip] + 0.5*left_small_flux[ip]);
+                            F.flux(FACE_DIR, ip, o, comp_w, f) =
+                                0.5 * (large_flux[ip] + 0.5 * right_small_flux[ip] +
+                                          0.5 * left_small_flux[ip]);
                     }
                 }
             }
         }
     };
-    if constexpr (FACE_DIR == 2) {
-        pmb->par_for("ISMR_fluxes_2", bCC.ks, bCC.ke, f_p.s, f_p.e, bCC.is, bCC.ie, kernel2);
+    if (FACE_DIR == 2) {
+        pmb->par_for(
+            "ISMR_fluxes_2", bCC.ks, bCC.ke, f_p.s, f_p.e, bCC.is, bCC.ie, kernel2);
     } else {
-        pmb->par_for("ISMR_fluxes_2", bCC.ks, bCC.ke, bCC.js, bCC.je, f_p.s, f_p.e, kernel2);
+        pmb->par_for(
+            "ISMR_fluxes_2", bCC.ks, bCC.ke, bCC.js, bCC.je, f_p.s, f_p.e, kernel2);
     }
 
     // Kernel 3: internal wrap faces + "other"-direction flux averages for band cells.
     // Cells corresponding to our range of faces end one index earlier!
-    auto kernel3 = KOKKOS_LAMBDA(const int &v, const int &k, const int &j, const int &i) {
+    auto kernel3 = KOKKOS_LAMBDA(const int& v, const int& k, const int& j, const int& i)
+    {
         const int w = (WRAP_DIR == 3) ? k : j;
         const int f = (FACE_DIR == 2) ? j : i;
         const int o = (OTHER_DIR == 3) ? k : i;
 
         // Inner cells must match their *outside* fluxes
-        const int our_cell_len = m::min(
-            (int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
+        const int our_cell_len =
+            m::min((int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
 
         // we always run over the interior only, so this is valid
         if ((w - ng) % our_cell_len == 0) {
-            auto Flux = [&](int dir, int vv, int ww) -> Real& {
-                if constexpr (WRAP_DIR == 3) return F.flux(dir, vv, ww, f, o);
-                else return F.flux(dir, vv, o, ww, f);
+            auto Flux = [&](int dir, int vv, int ww) -> Real&
+            {
+                if (WRAP_DIR == 3)
+                    return F.flux(dir, vv, ww, f, o);
+                else
+                    return F.flux(dir, vv, o, ww, f);
             };
 
             // Set the internal faces along the wrap direction by interpolation from
             // the ends.  Very similar to setting internal B via the divergence-zero
             // constraint
             for (int comp_w = w + 1; comp_w < w + our_cell_len; comp_w++) {
-                Flux(WRAP_DIR, v, comp_w) = ((comp_w - w) * Flux(WRAP_DIR, v, w + our_cell_len) +
-                                            (w + our_cell_len - comp_w) * Flux(WRAP_DIR, v, w)) / our_cell_len;
+                Flux(WRAP_DIR, v, comp_w) =
+                    ((comp_w - w) * Flux(WRAP_DIR, v, w + our_cell_len) +
+                        (w + our_cell_len - comp_w) * Flux(WRAP_DIR, v, w)) /
+                    our_cell_len;
             }
 
             // Set all faces along the "other" direction to the average of computed
@@ -782,12 +858,12 @@ TaskStatus FixFluxBoundary(
             }
         }
     };
-    if constexpr (FACE_DIR == 2) {
-        pmb->par_for("ISMR_fluxes_13", 0, nvar-1, bCC.ks, bCC.ke, f_p.s, f_p.e - 1,
+    if (FACE_DIR == 2) {
+        pmb->par_for("ISMR_fluxes_13", 0, nvar - 1, bCC.ks, bCC.ke, f_p.s, f_p.e - 1,
             bCC.is, bCC.ie, kernel3);
     } else {
-        pmb->par_for("ISMR_fluxes_13", 0, nvar-1, bCC.ks, bCC.ke, bCC.js, bCC.je,
-            f_p.s, f_p.e - 1, kernel3);
+        pmb->par_for("ISMR_fluxes_13", 0, nvar - 1, bCC.ks, bCC.ke, bCC.js, bCC.je, f_p.s,
+            f_p.e - 1, kernel3);
     }
 
     return TaskStatus::complete;
@@ -795,7 +871,7 @@ TaskStatus FixFluxBoundary(
 } // namespace
 } // namespace ISMR
 
-TaskStatus ISMR::FixFlux(MeshData<Real> *md)
+TaskStatus ISMR::FixFlux(MeshData<Real>* md)
 {
     Flag("ISMR_FixFlux");
     auto pmesh = md->GetMeshPointer();
@@ -808,17 +884,15 @@ TaskStatus ISMR::FixFlux(MeshData<Real> *md)
     // the rest of the kernels alone.
 
     // Iterate through blocks and select polar (spherical) / axis (cylindrical) faces
-    for (int iblock=0; iblock < md->NumBlocks(); iblock++) {
+    for (int iblock = 0; iblock < md->NumBlocks(); iblock++) {
         auto& rc = md->GetBlockData(iblock);
         auto pmb = rc->GetBlockPointer();
         const bool cylindrical = pmb->coords.coords.is_cylindrical();
 
         for (int i = 0; i < BOUNDARY_NFACES; i++) {
-            BoundaryFace bface = (BoundaryFace) i;
-            if (!isISMRFace(cylindrical, bface))
-                continue;
-            if (!KBoundaries::IsPhysicalBoundary(pmb, bface))
-                continue;
+            BoundaryFace bface = (BoundaryFace)i;
+            if (!isISMRFace(cylindrical, bface)) continue;
+            if (!KBoundaries::IsPhysicalBoundary(pmb, bface)) continue;
             const bool binner = KBoundaries::BoundaryIsInner(bface);
 
             if (cylindrical) {
