@@ -786,16 +786,24 @@ TaskStatus FixFluxBoundary(
             } else {
                 PLOOP {
                     // Flux-correct and split the single resultant flux equally down to
-                    // the fine zones
+                    // the fine zones.
+                    // Special case our_cell_len == 1 (the inner band/fine interface
+                    // face): the small-flux loop above then runs only once and sets
+                    // only left_small_flux, so blend with it directly instead of
+                    // reading uninitialized right_small_flux.  The same single-
+                    // iteration case occurs whenever fine_cell_len >= our_cell_len
+                    // (all inner-boundary faces, where fine_cell_len == our_cell_len).
+                    const Real small_avg =
+                        (our_cell_len == 1 || fine_cell_len >= our_cell_len)
+                            ? left_small_flux[ip]
+                            : 0.5 * (right_small_flux[ip] + left_small_flux[ip]);
                     for (int comp_w = w; comp_w < w + our_cell_len; comp_w++) {
                         if (WRAP_DIR == 3)
                             F.flux(FACE_DIR, ip, comp_w, f, o) =
-                                0.5 * (large_flux[ip] + 0.5 * right_small_flux[ip] +
-                                          0.5 * left_small_flux[ip]);
+                                0.5 * (large_flux[ip] + small_avg);
                         else
                             F.flux(FACE_DIR, ip, o, comp_w, f) =
-                                0.5 * (large_flux[ip] + 0.5 * right_small_flux[ip] +
-                                          0.5 * left_small_flux[ip]);
+                                0.5 * (large_flux[ip] + small_avg);
                     }
                 }
             }
