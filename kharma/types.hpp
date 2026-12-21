@@ -308,7 +308,9 @@ inline void OutputNow(Mesh* pmesh, std::string name)
 {
     auto tm = SimTime(0., 0., 0, 0, 0, 0, 0.);
     ParameterInput* pin = pmesh->packages.Get("Globals")->Param<ParameterInput*>("pin");
-    auto pouts = std::make_unique<Outputs>(pmesh, pin, &tm);
+    auto pouts = std::make_unique<Outputs>(
+        pmesh, pin, nullptr, &tm); // papp_in only deref'd for custom output factories
+                                   // (none in KHARMA); DEBUG-only path
     pouts->MakeOutputs(pmesh, pin, &tm, SignalHandler::OutputSignal::now);
     // TODO: find most recently written "now" files and move them to "name"
 }
