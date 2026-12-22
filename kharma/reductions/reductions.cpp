@@ -153,7 +153,8 @@ std::vector<int> Reductions::CountFlags(MeshData<Real>* md, std::string field_na
 
     // Man, moving arrays is clunky.  Oh well.
     const int n_of_flags = flag_values.size();
-    ParArray1D<int> flag_val_list("flag_values", MAX_NFLAGS);
+    ParArray1D<int> flag_val_list("flag_values",
+        MAX_NFLAGS + 1); // slot 0 = total count; indices 1..n_of_flags used
     auto flag_val_list_h = flag_val_list.GetHostMirror();
     int f = 1;
     for (auto& flag : flag_values) {
@@ -167,11 +168,11 @@ std::vector<int> Reductions::CountFlags(MeshData<Real>* md, std::string field_na
     // and all values which match each flag.
     // This works for pflags or fflags, so long as they're separate
     // We don't count negative pflags as they denote zones that shouldn't be fixed
-    Reductions::array_type<int, MAX_NFLAGS> flag_reducer;
+    Reductions::array_type<int, MAX_NFLAGS + 1> flag_reducer;
     pmb0->par_reduce(
         "count_flags", block.s, block.e, kb.s, kb.e, jb.s, jb.e, ib.s, ib.e,
         KOKKOS_LAMBDA(const int& b, const int& k, const int& j, const int& i,
-            Reductions::array_type<int, MAX_NFLAGS>& local_result)
+            Reductions::array_type<int, MAX_NFLAGS + 1>& local_result)
         {
             const int flag_int = static_cast<int>(flag(b, 0, k, j, i));
             // First element is total count
@@ -182,7 +183,7 @@ std::vector<int> Reductions::CountFlags(MeshData<Real>* md, std::string field_na
                     (!is_bitflag && flag_int == flag_val_list(f)))
                     ++local_result.my_array[f];
         },
-        Reductions::ArraySum<int, HostExecSpace, MAX_NFLAGS>(flag_reducer));
+        Reductions::ArraySum<int, HostExecSpace, MAX_NFLAGS + 1>(flag_reducer));
 
     std::vector<int> n_each_flag;
     for (int f = 0; f < n_of_flags + 1; f++)
