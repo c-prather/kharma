@@ -547,7 +547,8 @@ TaskStatus B_CT::DerefinePoles(MeshData<Real>* md)
                         // end k-index of the coarse cell
                         int k_end = k_start + coarse_cell_len;
                         if (k_end > bF3.ke) {
-                            const int nx3_phy = (bF3.ke - bF3.ks + 1);
+                            // Periodic wrap spans interior cells, not the N+1 stored faces.
+                            const int nx3_phy = (bCC.ke - bCC.ks + 1);
                             k_start -= nx3_phy;
                             k_half -= nx3_phy;
                             k_end -= nx3_phy;

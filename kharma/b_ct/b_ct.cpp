@@ -270,7 +270,6 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                 IndexRange3 bCC = KDomain::GetRange(rc, IndexDomain::interior, CC);
                 // Note these are invalid in X2! We use them only for X1/X3 directions
                 IndexRange3 bF1 = KDomain::GetRange(rc, domain, F1, ng, -ng);
-                IndexRange3 bF3 = KDomain::GetRange(rc, domain, F3, ng, -ng);
                 const int j_f = (binner) ? bCC.js : bCC.je + 1; // last physical face
                 const int jps =
                     (binner) ? j_f + (nlevels - 1)
@@ -284,8 +283,9 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                     offset; // if F2 B field at j_f + offset face is positive when
                             // pointing out of the cell, +1.
 
-                // F3 average
-                pmb->par_for("B_CT_derefine_poles_avg_F3", bF3.ks, bF3.ke, j_p.s, j_p.e,
+                // F3 average. B_P is cell-centered, so iterate over cells rather than
+                // the N+1 stored F3 faces. The closing face is the periodic duplicate.
+                pmb->par_for("B_CT_derefine_poles_avg_F3", bCC.ks, bCC.ke, j_p.s, j_p.e,
                     bCC.is, bCC.ie,
                     KOKKOS_LAMBDA(const int& k, const int& j, const int& i)
                     {
@@ -299,17 +299,12 @@ TaskStatus B_CT::BlockUtoP(MeshBlockData<Real>* rc, IndexDomain domain, bool coa
                         // this fine cell's k-index within the coarse cell
                         const int k_fine = (k - ng) % coarse_cell_len;
                         // starting k-index of the coarse cell
-                        int k_start = k - k_fine;
+                        const int k_start = k - k_fine;
                         // end k-index of the coarse cell
-                        int k_end = k_start + coarse_cell_len;
-                        if (k_end > bF3.ke) {
-                            const int nx3_phy = (bF3.ke - bF3.ks + 1);
-                            k_start -= nx3_phy;
-                            k_end -= nx3_phy;
-                        }
+                        const int k_end = k_start + coarse_cell_len;
 
                         // ISMR is only used in 3D, so we don't need a gate on ndim
-                        B_P(V3, k, j, i) =
+                        B_P(V3, k, j_c, i) =
                             (B_Uf(F3, 0, k_start, j_c, i) / G.gdet(Loci::face3, j_c, i) +
                                 B_Uf(F3, 0, k_end, j_c, i) /
                                     G.gdet(Loci::face3, j_c, i)) /
