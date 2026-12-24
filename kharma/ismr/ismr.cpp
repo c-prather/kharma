@@ -147,6 +147,21 @@ inline bool isISMRFace(bool cylindrical, BoundaryFace bface)
 } // namespace
 } // namespace ISMR
 
+// Exact integer 2^n for n >= 0, and 0 for n < 0 -- matches the old
+// floating-point power truncation for negative n while avoiding both
+// fp pow (which can truncate 2^n to 2^n - 1 on the int cast)
+// and undefined negative shifts.
+KOKKOS_FORCEINLINE_FUNCTION
+int ipow2(const int n)
+{
+    return (n >= 0) ? (1 << n) : 0;
+}
+
+// Capacity of the per-variable stack temporaries in FixFluxBoundary kernel2.
+// FixFluxBoundary throws on host if the WithFluxes cell pack ever exceeds it,
+// so a growing pack fails loudly instead of overflowing the arrays.
+constexpr int MAX_FLUX_VARS = 32;
+
 TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> flags)
 {
     Flag("ISMR_DerefinePoles");
@@ -191,7 +206,7 @@ TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> fla
                     KOKKOS_LAMBDA (const int &v, const int &k, const int &j, const int &i)
                     {
                         const int coarse_cell_len =
-                            m::pow(2, ((binner) ? f_ps - j : j - f_ps) + 1);
+                            ipow2(((binner) ? f_ps - j : j - f_ps) + 1);
                         // cell center
                         const int j_c = j + ((binner) ? 0 : -1);
                         // this fine cell's k-index within the coarse cell
@@ -225,7 +240,7 @@ TaskStatus ISMR::DerefinePoles(MeshData<Real>* md, std::vector<MetadataFlag> fla
                     bCC.js, bCC.je, f_p.s, f_p.e,
                     KOKKOS_LAMBDA (const int &v, const int &k, const int &j, const int &i)
                     {
-                        const int coarse_cell_len = m::pow(2, (f_ps - i) + 1);
+                        const int coarse_cell_len = ipow2((f_ps - i) + 1);
                         // this fine cell's j-index within the coarse cell
                         const int j_fine = (j - ng) % coarse_cell_len;
                         // starting j-index of the coarse cell
@@ -261,12 +276,13 @@ Real GradMinMod(const Real fc, const Real fm, const Real fp, const Real dxm,
     return 0.5 * (SIGN(gxm) + SIGN(gxp)) * std::min(std::abs(gxm), std::abs(gxp));
 }
 
-// We're probably less than 5 winds back, and a block is not >1/10 of int_max,
-// so we're cutting corners here
 KOKKOS_FORCEINLINE_FUNCTION
 int wrap(const int k, const int interior_len, const int ng)
 {
-    return ((k - ng + 10 * interior_len) % interior_len) + ng;
+    // Proper modular arithmetic, valid for any offset (the old
+    // '+ 10 * interior_len' only worked within 10 wrap lengths and could
+    // still yield a negative C++ % result beyond that).
+    return ((k - ng) % interior_len + interior_len) % interior_len + ng;
 }
 
 namespace ISMR
@@ -345,6 +361,9 @@ TaskStatus FixFluxBoundary(
     auto eos = eos_params.Get<Microphysics::EOS::EOS>("d.EOS");
     const auto& G = pmb->coords;
     const int nvar = F.GetDim(4);
+    if (nvar > MAX_FLUX_VARS)
+        throw std::runtime_error(
+            "ISMR FixFlux: WithFluxes cell pack larger than stack temporary capacity");
 
     if (pmb->packages.Get("Globals")->Param<int>("verbose") > 1) {
         std::cout << "[ISMR diag] nvar(F)=" << nvar << " Pl=" << Pl_all.GetDim(4)
@@ -377,7 +396,7 @@ TaskStatus FixFluxBoundary(
 
         // Inner cells must match their *outside* fluxes
         const int our_cell_len =
-            m::min((int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
+            m::min(ipow2(((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
 
         // we always run over the interior only, so this is valid
         // TODO reorganize for less for loops
@@ -483,7 +502,7 @@ TaskStatus FixFluxBoundary(
         const int o = (OTHER_DIR == 3) ? k : i;
 
         const int our_cell_len =
-            m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 1), wrap_len);
+            m::min(ipow2(((binner) ? f_ps - f : f - f_ps) + 1), wrap_len);
 
         // For each cell and its face on the larger/inner side,
         // stopping at the last large cell...
@@ -502,13 +521,13 @@ TaskStatus FixFluxBoundary(
             // IN == COARSE, TOWARD POLE
             // OUT == FINE, TOWARD DOMAIN
             const int coarse_cell_len =
-                m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) + 2), wrap_len);
+                m::min(ipow2(((binner) ? f_ps - f : f - f_ps) + 2), wrap_len);
             // ALLOW these lengths to be 0, which will result in averaging zones with
             // themselves All loops are taken over max(len, 1) to avoid infinite loops
             const int fine_cell_len =
-                m::min((int)m::pow(2, (binner) ? f_ps - f : f - f_ps), wrap_len);
+                m::min(ipow2((binner) ? f_ps - f : f - f_ps), wrap_len);
             const int fine2_cell_len =
-                m::min((int)m::pow(2, ((binner) ? f_ps - f : f - f_ps) - 1), wrap_len);
+                m::min(ipow2(((binner) ? f_ps - f : f - f_ps) - 1), wrap_len);
 
             auto P = [&](int ip, int ww, int ff) -> Real&
             {
@@ -585,10 +604,9 @@ TaskStatus FixFluxBoundary(
             // FLUX LARGE
             // Find the Riemann-solved and corrected flux through face f
             FourVectors Dtmp;
-            Real large_flux[10]; // TODO resize or set max variables that will actually
-                                 // exist
-            Real right_small_flux[10];
-            Real left_small_flux[10];
+            Real large_flux[MAX_FLUX_VARS];
+            Real right_small_flux[MAX_FLUX_VARS];
+            Real left_small_flux[MAX_FLUX_VARS];
             {
                 // -> calculate the outward flux (LR, Riemann solve)
                 // Left
@@ -827,7 +845,7 @@ TaskStatus FixFluxBoundary(
 
         // Inner cells must match their *outside* fluxes
         const int our_cell_len =
-            m::min((int)m::pow(2, ((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
+            m::min(ipow2(((binner) ? f_ps - (f + 1) : f - f_ps) + 1), wrap_len);
 
         // we always run over the interior only, so this is valid
         if ((w - ng) % our_cell_len == 0) {
